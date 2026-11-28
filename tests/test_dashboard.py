@@ -58,6 +58,8 @@ class DemoDashboard(unittest.TestCase):
         self.assertIn(b"exitLabel(t.reason)", page)                     # "flat 15:00" in the journal
         self.assertIn(b"Net after charges", page)                       # P&L after FYERS' charges
         self.assertIn(b'aria-controls="symSuggest"', page)              # suggestions under the Favourites box
+        self.assertIn(b'$("btSyms").value = S.symbol || ""', page)      # BACKTEST starts on the stock on the chart
+        self.assertIn(b'id="btWhich"', page)                            # and says which stocks it will test
         code, st = self.call("GET", "/api/status")
         self.assertEqual((st["mode"], st["source"], st["now_ist"]), ("demo", "demo", "2026-10-19 09:50:00"))
         self.assertTrue(st["session"]["open"])
@@ -310,6 +312,7 @@ if __name__ == "__main__":
         self.assertEqual(code, 200)
         self.assertEqual((r["summary"]["trades"], r["summary"]["worst_losing_streak"]), (33, 7))
         self.assertIn("verdict", r["summary"]["score_check"])
+        self.assertEqual(r["symbols"], ["TSLA"])                         # named in the result header
         code, again = self.call("GET", "/api/backtest")
         self.assertEqual(again["summary"]["net"], r["summary"]["net"])
 

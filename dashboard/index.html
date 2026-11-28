@@ -1177,7 +1177,9 @@ function backtestModal() {
   openModal("BACKTEST · OPENING-RANGE BREAKOUT", `
     <div class="note" style="margin-bottom:10px">Replays the pack's own rules over past sessions: the 15-minute range, entries 9:30 to ${esc(S.status.config.no_entries_after || "14:45")},
       flat by ${esc(S.status.config.flat_by || "15:00")}, whole shares sized to your max loss, your day limits, FYERS' charges and slippage. ${demo ? "Demo: 60 days of TSLA bars." : "A year needs today's FYERS login (Yahoo keeps 60 days)."}</div>
-    ${demo ? "" : `<div class="field"><label for="btSyms">Symbols (blank = your favourites)</label><input id="btSyms" placeholder="RELIANCE, HDFCBANK, INFY"></div>`}
+    <div class="field"><label for="btSyms">Symbols (blank = your favourites)</label>
+      <input id="btSyms" placeholder="RELIANCE, HDFCBANK, INFY" autocomplete="off" spellcheck="false"${demo ? ' value="TSLA" readonly title="The demo has backtest data for TSLA only"' : ""}>
+      <div class="note" id="btWhich" style="margin-top:5px"></div></div>
     <div class="row" style="margin-bottom:12px">
       ${demo ? "" : `<select id="btDays" aria-label="Period"><option value="365">last year</option><option value="180">6 months</option><option value="90">3 months</option></select>`}
       <select id="btTarget" aria-label="Target"><option value="2R">target 2R</option><option value="1.5R">1.5R</option><option value="1R">1R</option><option value="3R">3R</option></select>
@@ -1185,21 +1187,38 @@ function backtestModal() {
       <label class="trailbox"><input type="checkbox" id="btTrail"> with trailing stop</label>
       <button class="hot" id="btRun">RUN BACKTEST</button></div>
     <div id="btOut"></div>`);
+  // start on the stock on the chart; blank (no stock on screen) means the favourites, as before
+  if (!demo) { $("btSyms").value = S.symbol || ""; $("btSyms").oninput = btWhich; }
+  btWhich();
   $("btRun").onclick = () => busy("bt", $("btRun"), async () => {
     $("btOut").innerHTML = '<div class="empty"><span class="spin"></span> Replaying the sessions… a year of a few dozen stocks takes a few minutes the first time (the bars are cached after).</div>';
     try {
-      const r = await api("/api/backtest", { symbols: demo ? "" : $("btSyms").value, days: demo ? 90 : $("btDays").value,
+      const r = await api("/api/backtest", { symbols: demo ? "" : btSymbols().join(","), days: demo ? 90 : $("btDays").value,
         target: $("btTarget").value, stop: $("btStop").value, trail: $("btTrail").checked });
       renderBacktest(r);
     } catch (e) { $("btOut").innerHTML = `<div class="err">${esc(e.message)}</div>`; }
   });
   api("/api/backtest").then((r) => { if (r && r.summary && $("btOut") && !$("btOut").innerHTML) renderBacktest(r); }).catch(() => {});
 }
+/* the symbols the backtest will run: what is typed (split on commas and spaces), else the favourites */
+function btSymbols() {
+  const box = $("btSyms"); if (!box) return [];
+  return [...new Set(box.value.toUpperCase().split(/[\s,;]+/).filter(Boolean))];
+}
+function btWhich() {
+  const el = $("btWhich"); if (!el) return;
+  const typed = btSymbols(), favs = (S.status && S.status.favorites) || [];
+  const list = (xs) => xs.length <= 8 ? xs.join(", ") : xs.slice(0, 8).join(", ") + ` and ${xs.length - 8} more`;
+  if (S.status.demo) el.textContent = "Tests TSLA: the demo has backtest data for TSLA only.";
+  else if (typed.length) el.textContent = `Tests ${typed.length === 1 ? "" : typed.length + " stocks: "}${list(typed)}.`;
+  else if (favs.length) el.textContent = `Tests your ${favs.length} favourite${favs.length === 1 ? "" : "s"}: ${list(favs)}.`;
+  else el.textContent = "Type a symbol, or add favourites: there is nothing to test yet.";
+}
 function renderBacktest(r) {
   const s = r.summary || {}, p = r.params || {};
   if (!s.trades) { $("btOut").innerHTML = '<div class="empty">No trades: no breakout passed the rules in this window.</div>'; return; }
   const src = Object.entries(r.sources || {}).map(([k, v]) => `${k === "fyers" ? "FYERS" : k === "yahoo" ? "Yahoo" : "saved"} ${v}`).join(", ");
-  let h = `<div class="note" style="margin-bottom:8px">${esc(p.from)} → ${esc(p.to)} · ${p.symbols} symbol${p.symbols === 1 ? "" : "s"} · ${r.sessions} sessions · data: ${esc(src)} · target ${p.target_r}R · ${esc(p.stop)}${p.trail ? " + trailing stop" : ""} · FYERS ${esc(p.plan)}</div>
+  let h = `<div class="note" style="margin-bottom:8px">${esc(p.from)} → ${esc(p.to)} · ${Array.isArray(r.symbols) && r.symbols.length && r.symbols.length <= 6 ? esc(r.symbols.join(", ")) : p.symbols + " symbol" + (p.symbols === 1 ? "" : "s")} · ${r.sessions} sessions · data: ${esc(src)} · target ${p.target_r}R · ${esc(p.stop)}${p.trail ? " + trailing stop" : ""} · FYERS ${esc(p.plan)}</div>
     <div class="stat3" style="grid-template-columns:repeat(4,1fr)">
       <div class="stat"><div class="l">Trades</div><div class="v">${s.trades}</div></div>
       <div class="stat"><div class="l">Win rate</div><div class="v">${s.win_rate}%</div></div>

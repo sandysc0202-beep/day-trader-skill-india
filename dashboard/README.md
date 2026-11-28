@@ -29,8 +29,10 @@ Then open http://127.0.0.1:8765 (it opens by itself unless `--no-browser`).
 | 08 Journal | every closed trade with its P&L and R after FYERS' charges (the charges on their own line), win rate, net after charges, the equity curve | the fill log, trader-backtest's charge rates |
 | RESULTS | the quarterly numbers for the symbol on screen | `facts.py` |
 
-**BACKTEST** replays the strategy over past sessions for your favourites (or
-the symbols you type), the last year by default, with your rules and FYERS'
+**BACKTEST** replays the strategy over past sessions. It opens on the stock
+on the chart (edit the box to add or change symbols; clear it for all your
+favourites; the line under the box says which stocks will be tested; the demo
+has data for TSLA only), the last year by default, with your rules and FYERS'
 charges: trades, win rate, average R after charges, net P&L, the worst losing
 run, max drawdown, profit factor, an equity curve, every month, and the
 SCORE CHECK: whether higher-scored trades had a better average R. It runs

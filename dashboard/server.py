@@ -207,6 +207,48 @@ class Clock:
 
 # ---------------------------------------------------------------- the app
 
+# ---------------------------------------------------------------- symbol search (the Favourites box)
+
+def read_universe(path):
+    """trader/universe.txt (one SYMBOL|Company name a line, from scan.py universe) -> [(SYM, name)]."""
+    out = []
+    with open(path, encoding="utf-8", errors="replace") as fh:
+        for line in fh:
+            sym, _, name = line.strip().partition("|")
+            sym = sym.strip().upper()
+            if sym and not sym.startswith("#"):
+                out.append((sym, " ".join(name.split())))
+    return out
+
+
+def search_symbols(rows, q, limit=10):
+    """Up to `limit` (SYM, name) for what is typed, best first:
+    the exact symbol, then symbols that start with it, then company names with a word that starts
+    with it, then symbols and names that merely contain it. Shorter symbols first within each."""
+    q = " ".join(str(q or "").split()).upper()
+    if not q:
+        return []
+    ql = q.lower()
+    hits = []
+    for sym, name in rows:
+        nl = name.lower()
+        if sym == q:
+            rank = 0
+        elif sym.startswith(q):
+            rank = 1
+        elif nl.startswith(ql) or (" " + ql) in (" " + nl.replace("(", " ").replace("-", " ")):
+            rank = 2
+        elif q in sym:
+            rank = 3
+        elif ql in nl:
+            rank = 4
+        else:
+            continue
+        hits.append((rank, len(sym), sym, name))
+    hits.sort()
+    return [(sym, name) for _, _, sym, name in hits[:limit]]
+
+
 # ---------------------------------------------------------------- news as stories (the Pulse layout)
 
 NEWS_STOP = set("""a an and are as at be but by for from has have in into is it its of on or over than that the
@@ -280,6 +322,9 @@ class App:
         # (flat-by, the trailing stop) and the ticket tools both read, change and rewrite them,
         # and two doing that at once could drop a yes or a fill.
         self.book_lock = threading.RLock()
+        self.symbols_lock = threading.Lock()          # one download of NSE's list at a time
+        self._symbols = None                          # (file, mtime, rows, complete)
+        self._symbols_tried = False                   # tried to download NSE's list this run
         self._wall = None
         self._first_run()
         self.trail_log = []
@@ -1040,12 +1085,55 @@ class App:
                 pass
         return {"ok": True, "secret_saved": bool(secret)}
 
+    def symbol_list(self):
+        """Every symbol the Favourites box can suggest, as (rows, complete, note).
+        Demo: the replay's own symbols. Live: NSE's equity list the scanner uses (trader/universe.txt),
+        downloaded once with scan.py universe when it is missing, then read from the file.
+        complete is False when only the Nifty 500 list is there (or nothing): suggestions still work,
+        but a symbol missing from it is not refused."""
+        if self.demo:
+            if self._symbols is None:
+                rows = sorted((k.upper(), "") for k, v in self.wall().items()
+                              if ((v or {}).get("chart") or {}).get("result"))
+                self._symbols = ("demo", 0, rows, True)
+            return self._symbols[2], True, "the demo's replay symbols"
+        full = os.path.join("trader", "universe.txt")
+        n500 = os.path.join("trader", "universe-nifty500.txt")
+        with self.symbols_lock:
+            if not os.path.exists(full) and not self._symbols_tried:
+                self._symbols_tried = True              # once per run: never hammer nseindia.com
+                self.run("scan", ["universe", "--list", "all", "--out", full], want_json=False, timeout=120)
+            path = full if os.path.exists(full) else n500 if os.path.exists(n500) else None
+            if not path:
+                return [], False, "NSE's list could not be downloaded, so symbols are not checked"
+            mtime = os.path.getmtime(path)
+            if not self._symbols or self._symbols[:2] != (path, mtime):
+                self._symbols = (path, mtime, read_universe(path), path == full)
+            rows, complete = self._symbols[2], self._symbols[3]
+            return rows, complete, ("NSE's equity list" if complete else "the Nifty 500 list only")
+
+    def symbols(self, q, limit=10):
+        rows, complete, source = self.symbol_list()
+        return {"q": q, "source": source, "complete": complete, "count": len(rows),
+                "matches": [{"symbol": s, "name": n} for s, n in search_symbols(rows, q, limit)]}
+
     def favorites_set(self, symbols):
         syms = []
         for s in symbols:
             s = str(s).upper().strip()
             if s and s not in syms:
                 syms.append(s)
+        new = [s for s in syms if s not in self.favorites()]
+        if new:
+            # only real NSE symbols get in: a typo is caught here, not at the next scan
+            rows, complete, _ = self.symbol_list()
+            if complete:
+                known = {r[0] for r in rows}
+                for s in new:
+                    if s not in known:
+                        near = search_symbols(rows, s, 3) or search_symbols(rows, s[:4], 3)
+                        raise ToolError("%s is not an NSE symbol%s" % (
+                            s, (": did you mean " + ", ".join(x for x, _ in near) + "?") if near else "."))
         with open(os.path.join("trader", "favorites.txt"), "w", encoding="utf-8") as fh:
             fh.write("\n".join(syms) + ("\n" if syms else ""))
         return {"favorites": syms}
@@ -1141,6 +1229,8 @@ class Handler(BaseHTTPRequestHandler):
                     "tickets": app.tickets()})
             if u.path == "/api/book":
                 return self._send(200, app.book())
+            if u.path == "/api/symbols":
+                return self._send(200, app.symbols(q.get("q", ""), min(int(q.get("limit") or 10), 50)))
             if u.path == "/api/news":
                 syms = [s for s in q.get("symbols", "").split(",") if s]
                 return self._send(200, app.news(syms))

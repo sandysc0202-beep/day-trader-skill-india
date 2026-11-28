@@ -266,6 +266,16 @@ td:first-child { font-family: var(--sans); font-weight: 700; }
 @keyframes slidein { from { transform: translateX(30px); opacity: 0; } }
 .modal { position: fixed; inset: 0; background: rgba(2, 4, 10, .7); backdrop-filter: blur(6px); z-index: 40; display: none; place-items: center; padding: 16px; }
 .modal.open { display: grid; }
+/* symbol suggestions under the Favourites box: fixed to the page, so the panel cannot clip them */
+.suggest { position: fixed; z-index: 60; display: none; background: #0e1426; border: 1px solid rgba(139, 92, 255, .45);
+  border-radius: 10px; box-shadow: 0 16px 40px rgba(0, 0, 0, .55); padding: 4px; max-height: 340px; overflow-y: auto; }
+.suggest.open { display: block; }
+.suggest .opt { display: flex; gap: 10px; align-items: baseline; padding: 7px 10px; border-radius: 7px; cursor: pointer; }
+.suggest .opt b { font-family: var(--mono); font-size: 12.5px; color: var(--text); letter-spacing: .02em; }
+.suggest .opt span { font-size: 11.5px; color: var(--muted); }
+.suggest .opt em { margin-left: auto; font-style: normal; font-family: var(--mono); font-size: 9.5px; color: #cbb8ff; }
+.suggest .opt.on, .suggest .opt:hover { background: rgba(139, 92, 255, .22); }
+.suggest .none { padding: 8px 10px; font-size: 11.5px; color: var(--muted); }
 .modal .panel { width: min(560px, 100%); max-height: calc(100vh - 40px); overflow: auto; }
 .field { display: flex; flex-direction: column; gap: 5px; margin-bottom: 10px; }
 .field label { font-size: 10.5px; letter-spacing: .14em; color: var(--muted); text-transform: uppercase; }
@@ -333,7 +343,8 @@ footer { position: relative; z-index: 2; text-align: center; color: var(--dim); 
       <div class="ph"><h2><span class="idx">02</span>Favourites <span class="src" data-src="quotes"></span></h2></div>
       <div class="pb">
         <form class="row" id="favForm" style="margin-bottom:8px">
-          <input id="favInput" placeholder="ADD SYMBOL e.g. RELIANCE" aria-label="Add symbol" style="flex:1">
+          <input id="favInput" placeholder="ADD SYMBOL e.g. RELIANCE" aria-label="Add symbol" style="flex:1"
+                 autocomplete="off" spellcheck="false" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="symSuggest">
           <button class="sm" type="submit">ADD</button>
         </form>
         <div class="list favgrid scrolly" id="favs"></div>
@@ -989,6 +1000,66 @@ function renderPulse() {
   box.querySelectorAll("[data-nf]").forEach((c) => c.onclick = () => { S.newsFilter = c.dataset.nf || null; renderPulse(); });
 }
 
+/* ====================================================================== Favourites: search as you type */
+S.suggest = { items: [], at: -1, open: false, seq: 0, timer: null };
+async function addFav(sym) {
+  const s = String(sym || "").trim().toUpperCase(); if (!s) return;
+  closeSuggest();
+  if ((S.status.favorites || []).includes(s)) { toast(s + " is already in your favourites."); $("favInput").value = ""; return; }
+  try {
+    const r = await api("/api/favorites", { symbols: (S.status.favorites || []).concat([s]) });
+    S.status.favorites = r.favorites; $("favInput").value = ""; renderFavs();
+  } catch (err) { toast(err.message, "bad"); $("favInput").focus(); }
+}
+function placeSuggest() {
+  const r = $("favInput").getBoundingClientRect(), box = $("symSuggest");
+  box.style.left = r.left + "px"; box.style.top = (r.bottom + 4) + "px";
+  box.style.width = Math.max(r.width + 60, 300) + "px";
+  box.style.maxHeight = Math.max(160, Math.min(340, innerHeight - r.bottom - 16)) + "px";
+}
+function closeSuggest() {
+  const sg = S.suggest; sg.open = false; sg.at = -1; sg.seq++;
+  $("symSuggest").classList.remove("open"); $("favInput").setAttribute("aria-expanded", "false");
+  $("favInput").removeAttribute("aria-activedescendant");
+}
+function renderSuggest(note) {
+  const sg = S.suggest, box = $("symSuggest"), favs = S.status.favorites || [];
+  box.innerHTML = sg.items.length ? sg.items.map((m, i) => `<div class="opt ${i === sg.at ? "on" : ""}" role="option" id="sg${i}" aria-selected="${i === sg.at}" data-i="${i}">
+      <b>${esc(m.symbol)}</b><span>${esc(m.name || "")}</span>${favs.includes(m.symbol) ? "<em>ADDED</em>" : ""}</div>`).join("")
+    : `<div class="none">${esc(note || "No NSE symbol matches.")}</div>`;
+  sg.open = true; placeSuggest(); box.classList.add("open"); $("favInput").setAttribute("aria-expanded", "true");
+  if (sg.at >= 0) { $("favInput").setAttribute("aria-activedescendant", "sg" + sg.at); const el = $("sg" + sg.at); el && el.scrollIntoView({ block: "nearest" }); }
+}
+async function fetchSuggest() {
+  const sg = S.suggest, q = $("favInput").value.trim();
+  if (!q) { closeSuggest(); return; }
+  const mine = ++sg.seq;
+  try {
+    const r = await api("/api/symbols?q=" + encodeURIComponent(q));
+    if (mine !== sg.seq) return;                        // a newer keystroke already asked
+    sg.items = r.matches || []; sg.at = sg.items.length ? 0 : -1;
+    renderSuggest(r.complete ? "No NSE symbol matches." : "No match in " + r.source + ".");
+  } catch (err) { if (mine === sg.seq) { sg.items = []; renderSuggest(err.message); } }
+}
+function setupSuggest() {
+  const box = document.createElement("div"); box.id = "symSuggest"; box.className = "suggest"; box.setAttribute("role", "listbox");
+  document.body.appendChild(box);
+  const inp = $("favInput"), sg = S.suggest;
+  inp.addEventListener("input", () => { clearTimeout(sg.timer); sg.timer = setTimeout(fetchSuggest, 120); });
+  inp.addEventListener("focus", () => { if (inp.value.trim()) fetchSuggest(); });
+  inp.addEventListener("blur", () => setTimeout(closeSuggest, 150));
+  inp.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") { if (sg.open) { e.preventDefault(); closeSuggest(); } return; }
+    if (!sg.open || !sg.items.length) { if (e.key === "ArrowDown" && inp.value.trim()) { e.preventDefault(); fetchSuggest(); } return; }
+    if (e.key === "ArrowDown") { e.preventDefault(); sg.at = (sg.at + 1) % sg.items.length; renderSuggest(); }
+    else if (e.key === "ArrowUp") { e.preventDefault(); sg.at = (sg.at - 1 + sg.items.length) % sg.items.length; renderSuggest(); }
+  });
+  box.addEventListener("mousedown", (e) => e.preventDefault());   // keep the focus in the box while clicking
+  box.addEventListener("click", (e) => { const o = e.target.closest("[data-i]"); if (o) addFav(sg.items[+o.dataset.i].symbol); });
+  addEventListener("resize", () => sg.open && placeSuggest());
+  addEventListener("scroll", () => sg.open && placeSuggest(), true);
+}
+
 /* ====================================================================== refreshers + actions */
 async function refreshState() {
   try { S.state = await api("/api/state"); } catch (e) { return; }
@@ -1192,8 +1263,8 @@ async function boot() {
   $("mClose").onclick = closeModal;
   $("modal").addEventListener("click", (e) => { if (e.target.id === "modal") closeModal(); });
   document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeModal(); });
-  $("favForm").onsubmit = async (e) => { e.preventDefault(); const s = $("favInput").value.trim().toUpperCase(); if (!s) return;
-    const favs = (S.status.favorites || []).concat([s]); const r = await api("/api/favorites", { symbols: favs }); S.status.favorites = r.favorites; $("favInput").value = ""; renderFavs(); };
+  $("favForm").onsubmit = (e) => { e.preventDefault(); const sg = S.suggest; addFav(sg.open && sg.at >= 0 ? sg.items[sg.at].symbol : $("favInput").value); };
+  setupSuggest();
   $("btnPlay").onclick = async () => { S.status = await api("/api/clock", { playing: !S.status.clock.playing }); renderTop(); };
   $("btnFlatby").onclick = async () => { S.status = await api("/api/clock", { time: "15:05", playing: false }); renderTop(); loadChart(); refreshBook(); };
   $("speed").onchange = async (e) => { S.status = await api("/api/clock", { speed: Number(e.target.value) }); };

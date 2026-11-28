@@ -8,7 +8,7 @@ import tempfile
 import threading
 import unittest
 
-from _load import load
+from _load import load, FIX
 
 srv = load("dashboard", "server")
 
@@ -57,6 +57,7 @@ class DemoDashboard(unittest.TestCase):
         self.assertIn(b'id="btnFlatby"', page)                          # the demo can jump past flat-by
         self.assertIn(b"exitLabel(t.reason)", page)                     # "flat 15:00" in the journal
         self.assertIn(b"Net after charges", page)                       # P&L after FYERS' charges
+        self.assertIn(b'aria-controls="symSuggest"', page)              # suggestions under the Favourites box
         code, st = self.call("GET", "/api/status")
         self.assertEqual((st["mode"], st["source"], st["now_ist"]), ("demo", "demo", "2026-10-19 09:50:00"))
         self.assertTrue(st["session"]["open"])
@@ -106,6 +107,22 @@ class DemoDashboard(unittest.TestCase):
         before = dict(os.environ)
         self.app.yahoo_quotes([])                                   # the Yahoo backup changes nothing global
         self.assertEqual(dict(os.environ), before)
+
+    def test_14_symbol_search_in_the_demo(self):
+        code, r = self.call("GET", "/api/symbols?q=tsl")
+        self.assertEqual(code, 200)
+        self.assertEqual(r["matches"][0], {"symbol": "TSLA", "name": ""})
+        self.assertEqual(r["source"], "the demo's replay symbols")
+        self.assertEqual(r["count"], 233)                       # every replay symbol with a chart
+        code, r = self.call("GET", "/api/symbols?q=" + srv.urllib.parse.quote("AA"))
+        self.assertEqual([m["symbol"] for m in r["matches"]][:2], ["AAL", "AAPL"])
+        code, before = self.call("GET", "/api/status")
+        code, bad = self.post("/api/favorites", {"symbols": before["favorites"] + ["TSLAA"]})
+        self.assertEqual(code, 400)
+        self.assertEqual(bad["error"], "TSLAA is not an NSE symbol: did you mean TSLA?")
+        code, ok = self.post("/api/favorites", {"symbols": before["favorites"] + ["KO"]})
+        self.assertEqual((code, ok["favorites"][-1]), (200, "KO"))
+        self.post("/api/favorites", {"symbols": before["favorites"]})
 
     def test_10_a_browser_hanging_up_prints_nothing(self):
         import io
@@ -295,6 +312,112 @@ if __name__ == "__main__":
         self.assertIn("verdict", r["summary"]["score_check"])
         code, again = self.call("GET", "/api/backtest")
         self.assertEqual(again["summary"]["net"], r["summary"]["net"])
+
+
+class SymbolSearch(unittest.TestCase):
+    """The Favourites box: suggestions as you type, and only real NSE symbols get in."""
+
+    ROWS = [("DEEPAKNTR", "Deepak Nitrite Limited"), ("DEEPAKFERT", "Deepak Fertilisers And Petrochemicals Corporation Limited"),
+            ("TCS", "Tata Consultancy Services Limited"), ("TATAMOTORS", "Tata Motors Limited"),
+            ("TATASTEEL", "Tata Steel Limited"), ("TATAPOWER", "The Tata Power Company Limited"),
+            ("TATA", "Example Tata Limited"), ("M&M", "Mahindra & Mahindra Limited"),
+            ("SBIN", "State Bank of India"), ("SBICARD", "SBI Cards and Payment Services Limited"),
+            ("AARTIIND", "Aarti Industries Limited"), ("HDFCBANK", "HDFC Bank Limited")]
+
+    def syms(self, q, limit=10):
+        return [s for s, _ in srv.search_symbols(self.ROWS, q, limit)]
+
+    def test_a_company_name_finds_its_symbols(self):
+        self.assertEqual(self.syms("deepak"), ["DEEPAKNTR", "DEEPAKFERT"])
+        self.assertEqual(self.syms("nitrite"), ["DEEPAKNTR"])              # any word of the name
+        self.assertEqual(self.syms("state bank"), ["SBIN"])
+
+    def test_exact_symbol_then_starts_with_then_names(self):
+        self.assertEqual(self.syms("tata"), ["TATA", "TATAPOWER", "TATASTEEL", "TATAMOTORS", "TCS"])
+        self.assertEqual(self.syms("TCS")[0], "TCS")
+        self.assertEqual(self.syms("sbi"), ["SBIN", "SBICARD"])
+        self.assertEqual(self.syms("m&m"), ["M&M"])
+        self.assertEqual(self.syms("  hdfc   bank "), ["HDFCBANK"])
+
+    def test_at_most_ten_and_nothing_for_nothing(self):
+        many = [("SYM%02d" % i, "") for i in range(30)]
+        self.assertEqual(len(srv.search_symbols(many, "sym")), 10)
+        self.assertEqual(srv.search_symbols(self.ROWS, ""), [])
+        self.assertEqual(srv.search_symbols(self.ROWS, "zzzz"), [])
+
+    def test_the_universe_file_is_read_as_the_scanner_writes_it(self):
+        d = tempfile.mkdtemp()
+        try:
+            p = os.path.join(d, "u.txt")
+            with open(p, "w", encoding="utf-8") as fh:
+                fh.write("DEEPAKNTR|Deepak  Nitrite Limited\n\nm&m|Mahindra & Mahindra Limited\n# a note\n")
+            self.assertEqual(srv.read_universe(p), [("DEEPAKNTR", "Deepak Nitrite Limited"),
+                                                    ("M&M", "Mahindra & Mahindra Limited")])
+        finally:
+            shutil.rmtree(d)
+
+
+class SymbolSearchLive(unittest.TestCase):
+    """Live: NSE's list from trader/universe.txt, downloaded once when it is missing."""
+
+    def setUp(self):
+        self.cwd = os.getcwd()
+        self.d = tempfile.mkdtemp()
+        self.app = srv.App(os.path.join(self.d, "live"), False, 8765)
+        self.runs = []
+        real = self.app.run
+
+        def run(tool, args, **kw):                             # NSE's list from the fixture, not nseindia.com
+            self.runs.append(args)
+            if tool == "scan" and args[0] == "universe":
+                args = args + ["--offline", os.path.join(FIX, "trader-scanner", "nse")]
+            return real(tool, args, **kw)
+        self.app.run = run
+
+    def tearDown(self):
+        os.chdir(self.cwd)
+        shutil.rmtree(self.d)
+
+    def test_the_list_is_downloaded_once_and_searched(self):
+        r = self.app.symbols("tata")
+        self.assertEqual([m["symbol"] for m in r["matches"]], ["TATAMOTORS", "TCS"])
+        self.assertEqual(r["matches"][0]["name"], "Tata Motors Limited")
+        self.assertTrue(r["complete"])
+        self.assertTrue(os.path.exists(os.path.join("trader", "universe.txt")))
+        self.app.symbols("infy")
+        self.assertEqual(len(self.runs), 1)                    # cached: one download only
+        self.assertNotIn("SMESTOCK", [m["symbol"] for m in self.app.symbols("sme")["matches"]])   # EQ only
+
+    def test_a_typo_is_refused_with_a_suggestion(self):
+        self.assertEqual(self.app.favorites_set(["RELIANCE"])["favorites"], ["RELIANCE"])
+        with self.assertRaises(srv.ToolError) as e:
+            self.app.favorites_set(["RELIANCE", "RELIANSE"])
+        self.assertIn("RELIANSE is not an NSE symbol", str(e.exception))
+        self.assertIn("did you mean RELIANCE", str(e.exception))
+        self.assertEqual(self.app.favorites(), ["RELIANCE"])     # nothing saved
+        self.assertEqual(self.app.favorites_set(["RELIANCE", "m&m"])["favorites"], ["RELIANCE", "M&M"])
+
+    def test_an_old_favourite_not_on_the_list_can_still_be_removed(self):
+        with open(os.path.join("trader", "favorites.txt"), "w") as fh:
+            fh.write("OLDNAME\nINFY\n")
+        self.assertEqual(self.app.favorites_set(["OLDNAME", "INFY", "TCS"])["favorites"],
+                         ["OLDNAME", "INFY", "TCS"])            # adding TCS does not trip over the old one
+        self.assertEqual(self.app.favorites_set(["INFY", "TCS"])["favorites"], ["INFY", "TCS"])   # removed
+
+    def test_with_only_the_nifty_500_list_nothing_is_refused(self):
+        self.app.run = lambda *a, **k: {"code": 1, "data": None, "text": "", "error": "HTTP 403"}  # NSE says no
+        with open(os.path.join("trader", "universe-nifty500.txt"), "w") as fh:
+            fh.write("RELIANCE|Reliance Industries Limited\n")
+        r = self.app.symbols("rel")
+        self.assertEqual((r["complete"], r["source"], r["matches"][0]["symbol"]), (False, "the Nifty 500 list only", "RELIANCE"))
+        self.assertEqual(self.app.favorites_set(["DEEPAKNTR"])["favorites"], ["DEEPAKNTR"])   # not on it, still allowed
+
+    def test_no_list_at_all_still_lets_you_add(self):
+        self.app.run = lambda *a, **k: {"code": 1, "data": None, "text": "", "error": "offline"}
+        r = self.app.symbols("rel")
+        self.assertEqual((r["matches"], r["complete"]), ([], False))
+        self.assertIn("could not be downloaded", r["source"])
+        self.assertEqual(self.app.favorites_set(["RELIANCE"])["favorites"], ["RELIANCE"])
 
 
 class Charges(unittest.TestCase):

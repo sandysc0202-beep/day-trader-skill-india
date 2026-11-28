@@ -18,7 +18,7 @@ Then open http://127.0.0.1:8765 (it opens by itself unless `--no-browser`).
 | --- | --- | --- |
 | Session bar | IST clock, the NSE session from 9:15 to 3:30 with the opening range, 9:30, last entry and flat-by marked | trader-alerts' NSE calendar, your config |
 | 01 Scanner | opening-range breakouts, best score first: each with its score out of 100 (volume vs usual, how far past the range, the range's width, the Nifty, room under yesterday's high) and why | `scan.py orb` |
-| 02 Favourites | your symbols with live prices and sparklines (`trader/favorites.txt`) | FYERS quotes, or Yahoo |
+| 02 Favourites | your symbols with live prices and sparklines (`trader/favorites.txt`). Type a few letters of a symbol or company name ("deepak" finds DEEPAKNTR and DEEPAKFERT) and pick from the list with the arrow keys and Enter, or a click; Escape closes it. Only symbols on NSE's equity list can be added, so a typo is refused with a suggestion | FYERS quotes, or Yahoo; NSE's list in `trader/universe.txt` (downloaded once by `scan.py universe` if missing) |
 | Chart | 5-minute candles, the opening range, entry, stop and target, and the Time Machine's cone (5 to 95 % and 25 to 75 % of 10,000 replays, and the median) | the chart data, `trader/plan.json`, `trader/timemachine.json` |
 | Pipeline | scan, entry, plan, replay, size, risk, yes, fill, exit: what is done for the symbol on screen | the files in `trader/` |
 | 03 Entry & Plan | waiting / triggered and why; entry, stop, target, R, flat-by; re-plan with another stop or target | `entry.py check`, `exit.py plan` |

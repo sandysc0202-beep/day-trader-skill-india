@@ -667,14 +667,15 @@ class App:
         return {"code": p.returncode, "data": data, "text": out, "error": "\n".join(err)}
 
     def scan_args(self, scope, say):
+        fav = os.path.join("trader", "favorites.txt")
+        if scope == "favorites" and not self.favorites():
+            raise ToolError("add symbols to your favourites first")
         if self.demo:
             now = min(self.clock.now_arg(), "%s %s" % (DEMO_DAY.isoformat(), DEMO_SCAN_END))
-            return ["orb", "--offline", DEMO["wall"], "--min-price", "0", "--min-volume", "0", "--json", "--now", now]
+            return ["orb", "--offline", DEMO["wall"], "--min-price", "0", "--min-volume", "0", "--json",
+                    "--now", now] + (["--watchlist", fav] if scope == "favorites" else [])
         args = ["orb", "--json"]
         if scope == "favorites":
-            fav = os.path.join("trader", "favorites.txt")
-            if not os.path.exists(fav):
-                raise ToolError("add symbols to your favourites first")
             return args + ["--watchlist", fav]
         lst = "nifty500" if scope == "nifty500" else "all"
         path = os.path.join("trader", "universe-nifty500.txt" if lst == "nifty500" else "universe.txt")

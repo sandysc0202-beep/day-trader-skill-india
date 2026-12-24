@@ -126,6 +126,24 @@ class DemoDashboard(unittest.TestCase):
         self.assertEqual((code, ok["favorites"][-1]), (200, "KO"))
         self.post("/api/favorites", {"symbols": before["favorites"]})
 
+    def test_15_a_favourites_scan_in_the_demo_scans_only_favourites(self):
+        self.post("/api/clock", {"time": "10:10"})
+        _, before = self.call("GET", "/api/status")
+        try:
+            self.post("/api/favorites", {"symbols": ["TSLA", "AAPL", "KO"]})
+            code, r = self.post("/api/scan", {"scope": "favorites", "wait": True})
+            self.assertEqual((code, r["universe"]), (200, 3))
+            self.assertEqual(sorted(h["symbol"] for h in r["hits"]), ["AAPL", "TSLA"])     # KO did not break out
+            _, r = self.post("/api/scan", {"scope": "market", "wait": True})
+            self.assertGreater(r["universe"], 200)                  # the market scan still reads them all
+            self.post("/api/favorites", {"symbols": []})
+            code, r = self.post("/api/scan", {"scope": "favorites", "wait": True})
+            self.assertEqual(code, 400)
+            self.assertIn("add symbols to your favourites first", r["error"])
+        finally:
+            self.post("/api/favorites", {"symbols": before["favorites"]})
+            self.post("/api/clock", {"time": "09:50"})
+
     def test_10_a_browser_hanging_up_prints_nothing(self):
         import io
         import contextlib

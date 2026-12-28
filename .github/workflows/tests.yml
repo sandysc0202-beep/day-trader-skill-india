@@ -20,4 +20,4 @@ jobs:
         with:
           python-version: "3.12"
       - name: Run every test (standard library only, nothing to install)
-        run: python -m unittest discover -s tests
+        run: python -X faulthandler -m unittest discover -s tests -v

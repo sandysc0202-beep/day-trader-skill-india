@@ -37,8 +37,10 @@ import subprocess
 import sys
 import threading
 import time
+import socketserver
 import traceback
 import urllib.parse
+import urllib.request
 import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
@@ -87,7 +89,9 @@ def load_module(folder, name):
 
 
 alerts_mod = load_module("trader-alerts", "alerts")
+sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.join(ROOT, "trader-broker"))
+import market as market_mod  # noqa: E402  (dashboard/market.py: the Market Now panel's arithmetic)
 import trail as trail_mod  # noqa: E402  (trader-broker/trail.py: the trailing stop)
 import flat as flat_mod    # noqa: E402  (trader-broker/flat.py: paper trades closed at flat-by)
 import paper as paper_mod  # noqa: E402  (trader-broker/paper.py: paper stops and targets)
@@ -322,6 +326,11 @@ class App:
         self.cache = {}
         self.panels = {}                       # which source each panel's data came from last
         self.scan_job = None
+        self.market_lock = threading.Lock()            # one market refresh at a time
+        self.market_doc = None
+        self.market_samples = collections.deque(maxlen=60)
+        self.oi = {"at": 0, "doc": None, "trend": []}
+        self._sectors = {"at": 0, "rows": {}, "note": None}
         self.lock = threading.Lock()
         # One writer at a time for trader/portfolio.json and the fill log: the background checks
         # (flat-by, the trailing stop) and the ticket tools both read, change and rewrite them,
@@ -516,7 +525,7 @@ class App:
         sym = sym.upper().strip()
         if self.demo:
             doc = self.wall().get(sym)
-            if not doc:
+            if not ((doc or {}).get("chart") or {}).get("result"):
                 raise ToolError("the demo has no chart for %s" % sym)
             res = doc["chart"]["result"][0]
             cut = int((self.clock.utc() - datetime.datetime(1970, 1, 1)).total_seconds())
@@ -913,6 +922,143 @@ class App:
         self.cache[key] = (time.time(), data)
         return data
 
+    # ------------------------------------------------ Market Now: sectors, breadth, movers, Nifty OI
+
+    def sectors(self):
+        """{SYM: (company, sector)} for the Nifty 500, from NSE's own list: downloaded once a week."""
+        if self.demo:
+            return market_mod.demo_sectors()
+        path, now = os.path.join("trader", "nifty500-sectors.csv"), time.time()
+        old = os.path.getmtime(path) if os.path.exists(path) else 0
+        c = self._sectors
+        if c["rows"] and now - old < 7 * 86400:
+            return c["rows"]
+        if now - old >= 7 * 86400 and now - c["at"] >= 600:        # a failed download is tried again in 10 minutes
+            c["at"], c["note"] = now, None
+            try:
+                text = self.fetch_text(scan_mod.NSE_URLS["ind_nifty500list.csv"])
+                if market_mod.sectors_from(scan_mod.parse_index_list(text)):
+                    with open(path + ".tmp", "w", encoding="utf-8", newline="") as fh:
+                        fh.write(text)
+                    os.replace(path + ".tmp", path)
+            except (OSError, scan_mod.ScanError) as e:
+                c["note"] = "NSE's sector list did not download (%s)" % e
+        if os.path.exists(path):
+            with open(path, encoding="utf-8", errors="replace") as fh:
+                c["rows"] = market_mod.sectors_from(scan_mod.parse_index_list(fh.read()))
+        return c["rows"]
+
+    @staticmethod
+    def fetch_text(url):
+        req = urllib.request.Request(url, headers={"User-Agent": scan_mod.NSE_UA, "Accept": "*/*"})
+        with urllib.request.urlopen(req, timeout=30) as r:
+            return r.read().decode("utf-8", "replace")
+
+    def market_every(self):
+        """Seconds between refreshes: one bulk request on Prime, ten requests without it."""
+        if self.demo:
+            return 1
+        if self.source() != "fyers":
+            return 300
+        if fyers.plan_name() != "prime":
+            return 180
+        return 15 if fyers.bulk_quotes_ok() else 60
+
+    def market(self):
+        """The Market Now panel. Display only: no tool reads it."""
+        doc = self.market_doc
+        if doc and time.time() - doc["_at"] < self.market_every():
+            return doc
+        # another tab is already refreshing: give this one what there is
+        if not self.market_lock.acquire(blocking=doc is None):
+            return doc
+        try:
+            if self.market_doc and time.time() - self.market_doc["_at"] < self.market_every():
+                return self.market_doc
+            busy = (self.scan_job or {}).get("running") and not (self.demo or fyers.plan_name() == "prime")
+            if doc and busy:                       # the standard plan's few calls belong to the scan
+                return doc
+            self.market_doc = self._market()
+            return self.market_doc
+        finally:
+            self.market_lock.release()
+
+    def _market(self):
+        secs, now = self.sectors(), time.time()
+        doc = {"_at": now, "at": self.clock.ist().strftime("%H:%M:%S"), "demo": self.demo, "every": self.market_every(),
+               "source": "demo" if self.demo else self.source(), "note": self._sectors["note"], "oi": None}
+        if not secs:
+            return dict(doc, error=doc["note"] or "NSE's sector list is not here yet")
+        quotes, before = {}, {}
+        if self.demo:
+            for s in secs:
+                try:
+                    c = self.chart(s)
+                except ToolError:
+                    continue
+                if c["bars"]:
+                    quotes[s] = {"price": c["price"], "open": c["bars"][0]["o"], "prev_close": c["prev_close"]}
+                    if len(c["bars"]) > 1:
+                        before[s] = c["bars"][-2]["c"]
+        else:
+            try:
+                if doc["source"] == "fyers":
+                    quotes = fyers.quotes(sorted(secs))
+            except fyers.FyersError as e:
+                doc["note"] = "FYERS: %s" % e
+                if fyers.fyers_only():
+                    self.panel("market", "error")
+                    return dict(doc, error=doc["note"])
+            if not quotes:
+                if fyers.fyers_only():
+                    return dict(doc, error="Log in to FYERS to see the market.")
+                doc["source"] = "yahoo"
+                quotes = self.yahoo_quotes(sorted(secs))
+            prices = {s: q["price"] for s, q in quotes.items() if q.get("price")}
+            before = market_mod.pace_from(self.market_samples, now)
+            self.market_samples.append((now, prices))
+        self.panel("market", doc["source"])
+        doc.update(market_mod.summary(quotes, secs, before))
+        if doc["source"] == "fyers":
+            doc["oi"] = self.nifty_oi()
+        self.market_log(doc, quotes)
+        return doc
+
+    def nifty_oi(self):
+        """Nifty options' open interest from FYERS, about once a minute; the last reading if it fails."""
+        c, now = self.oi, time.time()
+        if now - c["at"] >= max(60, self.market_every()):
+            c["at"] = now
+            try:
+                c["doc"] = dict(fyers.option_oi(), at=self.clock.ist().strftime("%H:%M"))
+                if None not in (c["doc"]["put_chg"], c["doc"]["call_chg"]):
+                    c["trend"] = (c["trend"] + [c["doc"]["put_chg"] - c["doc"]["call_chg"]])[-400:]
+            except fyers.FyersError as e:
+                self.note("market", "Nifty OI: %s" % e)
+        return dict(c["doc"], trend=c["trend"]) if c["doc"] else None
+
+    def market_log(self, doc, quotes):
+        """One line every five minutes of a live session in trader/market-log.jsonl, so whether green
+        sectors help can be tested later. On this computer only."""
+        ist = self.clock.ist()
+        if self.demo or not (555 <= ist.hour * 60 + ist.minute < 930):
+            return
+        last = max((q.get("time") or 0 for q in quotes.values()), default=0)
+        if not last or (datetime.datetime(1970, 1, 1) + datetime.timedelta(seconds=last) + IST).date() != ist.date():
+            return                                                   # a holiday: these are old prices
+        slot = (ist.date(), (ist.hour * 60 + ist.minute) // 5)
+        if getattr(self, "_market_slot", None) == slot:
+            return
+        self._market_slot = slot
+        line = {"at": ist.strftime("%Y-%m-%dT%H:%M"), "breadth": doc["breadth"],
+                "sectors": {s["name"]: s["open"]["avg"] for s in doc["sectors"]},
+                "oi": {k: v for k, v in (doc["oi"] or {}).items() if k != "trend"} or None}
+        try:
+            with open(os.path.join("trader", "market-log.jsonl"), "a", encoding="utf-8") as fh:
+                fh.write(json.dumps(line) + "\n")
+        except OSError as e:
+            self.note("market", "log: %s" % e)
+
     def analyst(self, sym):
         if self.demo:
             if sym not in ("DEMO", "DEMOBANK"):
@@ -1205,6 +1351,12 @@ class App:
 class Server(ThreadingHTTPServer):
     daemon_threads = True
 
+    def server_bind(self):
+        """HTTPServer looks up this computer's full name here, which can hang for a long time on a
+        Mac. Nothing uses the name, so bind without it."""
+        socketserver.TCPServer.server_bind(self)
+        self.server_name, self.server_port = self.server_address[:2]
+
     def handle_error(self, request, client_address):
         """The browser hanging up (a refresh, a closed tab, a cancelled request) is not an error:
         stay quiet about it and print anything else as before."""
@@ -1278,6 +1430,8 @@ class Handler(BaseHTTPRequestHandler):
             if u.path == "/api/news":
                 syms = [s for s in q.get("symbols", "").split(",") if s]
                 return self._send(200, app.news(syms))
+            if u.path == "/api/market":
+                return self._send(200, app.market())
             if u.path == "/api/backtest":
                 return self._send(200, read_json(os.path.join("trader", "backtest.json"), {}) or {})
             if u.path == "/api/analyst":
@@ -1367,6 +1521,7 @@ class Handler(BaseHTTPRequestHandler):
                     shutil.rmtree(os.path.join("trader", "state"), ignore_errors=True)
                     os.makedirs(os.path.join("trader", "state"), exist_ok=True)
                     app.clock.set("09:50", playing=False)
+                    app.market_doc = None
                 return self._send(200, app.status())
             return self._send(404, {"error": "not found"})
         except (ToolError, fyers.FyersError, scan_mod.ScanError) as e:

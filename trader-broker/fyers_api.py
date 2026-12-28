@@ -609,6 +609,23 @@ def quotes(symbols):
     return out
 
 
+def option_oi(underlying="NSE:NIFTY50-INDEX", strikes=10):
+    """Open interest in an underlying's nearest-expiry options (read only):
+    {"call_oi", "put_oi"} in total, {"call_chg", "put_chg"} the change on the day in the strikes
+    nearest the price, and "pcr", puts divided by calls. None where FYERS leaves a number out."""
+    q = urllib.parse.urlencode({"symbol": underlying, "strikecount": int(strikes), "timestamp": ""})
+    doc = request("GET", "%s/options-chain-v3?%s" % (DATA, q), auth=auth_header(), data_call=True)
+    d = doc.get("data") or {}
+    chg = {"CE": [], "PE": []}
+    for o in d.get("optionsChain") or []:
+        if o.get("option_type") in chg and o.get("oich") is not None:
+            chg[o["option_type"]].append(o["oich"])
+    calls, puts = d.get("callOi"), d.get("putOi")
+    return {"call_oi": calls, "put_oi": puts, "pcr": round(puts / calls, 2) if calls and puts is not None else None,
+            "call_chg": sum(chg["CE"]) if chg["CE"] else None, "put_chg": sum(chg["PE"]) if chg["PE"] else None,
+            "strikes": int(strikes)}
+
+
 def history(sym, resolution, start, end):
     """Candles [[epoch, o, h, l, c, v], ...] from start to end (dates, IST), in as many
     requests as FYERS' per-request limit needs (100 days intraday, 366 daily)."""

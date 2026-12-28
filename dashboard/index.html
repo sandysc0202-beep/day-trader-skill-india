@@ -60,19 +60,19 @@ a:hover { text-decoration: underline; }
 /* ---------------------------------------------------------------- layout */
 .app { position: relative; z-index: 2; display: grid; gap: 12px; padding: 12px 14px 24px; align-items: start;
   grid-template-columns: 300px minmax(0, 1fr) 360px;
-  grid-template-areas: "top top top" "demo demo demo" "left main right"; }
-.top { grid-area: top; } .left { grid-area: left; } .main { grid-area: main; } .right { grid-area: right; }
+  grid-template-areas: "top top top" "demo demo demo" "left main right" "market market market"; }
+.top { grid-area: top; } .left { grid-area: left; } .main { grid-area: main; } .right { grid-area: right; } .market { grid-area: market; min-width: 0; }
 .duo { display: grid; grid-template-columns: repeat(auto-fit, minmax(440px, 1fr)); gap: 12px; align-items: start; }
 @media (max-width: 1000px) { .duo { grid-template-columns: minmax(0, 1fr); } }
 td, th { overflow-wrap: anywhere; }
 .left, .right, .main { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
 @media (max-width: 1280px) {
-  .app { grid-template-columns: 290px minmax(0, 1fr); grid-template-areas: "top top" "demo demo" "left main" "right right"; }
+  .app { grid-template-columns: 290px minmax(0, 1fr); grid-template-areas: "top top" "demo demo" "left main" "right right" "market market"; }
   .right { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); align-items: start; }
   .duo { grid-template-columns: 1fr; }
 }
 @media (max-width: 820px) {
-  .app { grid-template-columns: minmax(0, 1fr); grid-template-areas: "top" "demo" "main" "right" "left"; padding: 10px 16px 24px; }
+  .app { grid-template-columns: minmax(0, 1fr); grid-template-areas: "top" "demo" "main" "right" "left" "market"; padding: 10px 16px 24px; }
   .top { grid-template-columns: 1fr; }
 }
 
@@ -176,6 +176,7 @@ input::placeholder { color: var(--dim); }
 .li .sym { font-weight: 700; letter-spacing: .05em; display: flex; align-items: center; gap: 6px; }
 .li .px { font-family: var(--mono); text-align: right; }
 .li .why { grid-column: 1 / -1; color: var(--muted); font-size: 11px; line-height: 1.35; }
+.li .why.up { color: var(--up); } .li .why.down { color: var(--down); }
 .score { font-family: var(--mono); font-size: 11px; font-weight: 700; padding: 1px 6px; border-radius: 5px; border: 1px solid currentColor; }
 .score.hi { color: #2bff9a; } .score.mid { color: #ffc24b; } .score.lo { color: #ff7a9a; }
 .li .meta { grid-column: 1 / -1; display: flex; gap: 8px; align-items: center; color: var(--muted); font-size: 11px; font-family: var(--mono); }
@@ -287,6 +288,35 @@ td:first-child { font-family: var(--sans); font-weight: 700; }
 .spin { width: 12px; height: 12px; border: 2px solid rgba(255, 255, 255, .2); border-top-color: var(--cyan); border-radius: 50%; animation: rot .7s linear infinite; display: inline-block; }
 @keyframes rot { to { transform: rotate(360deg); } }
 footer { position: relative; z-index: 2; text-align: center; color: var(--dim); font-size: 11px; padding: 0 16px 24px; font-family: var(--mono); }
+
+/* ---------------------------------------------------------------- market now */
+.seg { display: inline-flex; } .seg button { border-radius: 0; } .seg button + button { border-left: 0; }
+.seg button:first-child { border-radius: 7px 0 0 7px; } .seg button:last-child { border-radius: 0 7px 7px 0; }
+.seg button.on { background: rgba(0, 229, 255, .22); border-color: var(--cyan); }
+.mk-sub { font-size: 11px; letter-spacing: .16em; color: var(--muted); text-transform: uppercase; margin: 0 0 8px; }
+.mk-breadth { display: flex; height: 24px; border-radius: 7px; overflow: hidden; background: rgba(255, 255, 255, .06); font-family: var(--mono); font-size: 12px; font-weight: 700; }
+.mk-breadth i { font-style: normal; display: flex; align-items: center; padding: 0 9px; white-space: nowrap; overflow: hidden; color: #04121a; }
+.mk-breadth .u { background: var(--up); } .mk-breadth .d { background: var(--down); justify-content: flex-end; margin-left: auto; color: #fff; }
+.mk-oi { font-family: var(--mono); font-size: 12px; color: var(--muted); margin-top: 10px; display: flex; flex-wrap: wrap; gap: 4px 14px; align-items: center; }
+.mk-oi b { color: var(--text); } .mk-oi canvas { width: 130px; height: 24px; }
+.mk-top { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); gap: 22px; margin-top: 18px; }
+.mk-fast { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+.mk-row { display: grid; align-items: center; gap: 8px; width: 100%; padding: 3px 4px; border: 0; border-radius: 6px; background: none; font-family: var(--mono); font-size: 12px; font-weight: 400; letter-spacing: 0; text-align: left; }
+.mk-row:hover:not(:disabled) { background: rgba(0, 229, 255, .08); box-shadow: none; }
+.mk-row > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mk-row .v { text-align: right; }
+.mk-row.sec { grid-template-columns: minmax(90px, 190px) minmax(60px, 1fr) 58px 64px; } .mk-row.sec.on { background: rgba(0, 229, 255, .16); }
+.mk-row.stk { grid-template-columns: minmax(70px, 104px) minmax(30px, 1fr) 58px 54px; }
+.mk-row.fst { grid-template-columns: minmax(0, 1fr) 58px; }
+.mk-bar { position: relative; height: 12px; background: linear-gradient(90deg, transparent calc(50% - .5px), rgba(255, 255, 255, .28) 0 calc(50% + .5px), transparent 0); }
+.mk-bar i { position: absolute; top: 1px; bottom: 1px; border-radius: 2px; }
+.mk-bar i.u { left: 50%; background: var(--up); } .mk-bar i.d { right: 50%; background: var(--down); }
+.mk-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(330px, 1fr)); gap: 12px; align-items: start; }
+.mk-card { border: 1px solid var(--line); border-radius: 10px; padding: 10px; min-width: 0; background: rgba(4, 8, 18, .35); }
+.mk-card h3 { margin: 0 4px 6px; font-size: 12px; display: flex; justify-content: space-between; gap: 8px; }
+.mk-head { color: var(--muted); font-size: 11px; }
+@media (max-width: 1000px) { .mk-top { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 420px) { .mk-cards { grid-template-columns: minmax(0, 1fr); } .mk-row.sec { grid-template-columns: minmax(80px, 110px) minmax(40px, 1fr) 54px 50px; } }
 
 /* ---------------------------------------------------------------- phone: last, so it wins */
 @media (max-width: 820px) {
@@ -433,6 +463,16 @@ footer { position: relative; z-index: 2; text-align: center; color: var(--dim); 
     </section>
   </aside>
 
+  <!-- ================================================================ market: the whole market, not one stock -->
+  <section class="panel market" id="market">
+    <div class="ph"><h2><span class="idx">09</span>Market Now <span class="src" data-src="market"></span></h2>
+      <div class="row" id="mktCtl">
+        <span class="muted mono" id="mktAt" style="font-size:11px"></span>
+        <span class="seg" role="group" aria-label="Measure the move from"><button class="sm" data-basis="open">FROM OPEN</button><button class="sm" data-basis="day">FROM YESTERDAY</button></span>
+        <span class="seg" role="group" aria-label="Stocks shown in each sector"><button class="sm" data-n="10">10</button><button class="sm" data-n="20">20</button></span>
+      </div></div>
+    <div class="pb" id="mktBox"><div class="empty">Loading the market…</div></div>
+  </section>
 </div>
 
 <footer>Education and tooling, not financial advice. Every number comes from the pack's own tools; orders need a risk PASS, your typed yes and a second confirm.</footer>
@@ -700,7 +740,7 @@ function renderHits() {
     return `<div class="li ${h.symbol === S.symbol ? "active" : ""}" data-sym="${esc(h.symbol)}" tabindex="0">
       <div class="sym">${sc}${esc(h.symbol)} <span class="tag">ORB</span></div>
       <div class="px">${fmt(q.price != null ? q.price : h.price)} <span class="${cls(q.pct)}" style="font-size:11px">${pct(q.pct)}</span></div>
-      <div class="meta"><span>${esc(h.at || "")}</span><span>OR ${fmt(h.or_low)}–${fmt(h.or_high)}</span><span class="up">+${fmt(h.pct_over)}%</span></div>${h.reason ? `<div class="why" title="${esc(h.reason)}">${esc(h.reason)}</div>` : ""}</div>`;
+      <div class="meta"><span>${esc(h.at || "")}</span><span>OR ${fmt(h.or_low)}–${fmt(h.or_high)}</span><span class="up">+${fmt(h.pct_over)}%</span></div>${sectorTag(h.symbol)}${h.reason ? `<div class="why" title="${esc(h.reason)}">${esc(h.reason)}</div>` : ""}</div>`;
   }).join("") + (S.hits.length > 12 ? `<button class="sm more" data-morehits="1">${all ? "SHOW FEWER" : "SHOW ALL " + S.hits.length + " BREAKOUTS"}</button>` : "");
 }
 function renderFavs() {
@@ -964,6 +1004,69 @@ function bindPos() {
     if (p) await busy("prot", p, async () => { const r = await api("/api/protect", { symbol: p.dataset.protect }); toast(r.message.split("\n")[0], "warn", 9000);
       S.state.risk = r.risk; S.state.tickets = r.tickets; renderOrder(); renderPipe(); });
   });
+}
+/* ====================================================================== Market Now: sectors, breadth, movers. Display only. */
+S.mkt = { doc: null, basis: "open", n: 10, sector: null, of: {} };
+try { const m = JSON.parse(localStorage.getItem("mkt") || "{}"); if (m.basis === "day") S.mkt.basis = "day"; if (m.n === 20) S.mkt.n = 20; } catch (e) { }
+async function refreshMarket() {
+  if (document.hidden) return;
+  try {
+    const d = await api("/api/market"); S.mkt.doc = d; S.mkt.of = {};
+    for (const x of d.stocks || []) S.mkt.of[x.s] = x.sec;
+    renderMarket(); renderHits();
+  } catch (e) { if (!S.mkt.doc) $("mktBox").innerHTML = `<div class="err">${esc(e.message)}</div>`; }
+}
+function mktBasis() { return S.mkt.doc && S.mkt.doc.has_open === false ? "day" : S.mkt.basis; }     // Yahoo's backup has no opening price
+function sectorTag(sym) {
+  const name = S.mkt.of[sym]; if (!name) return "";
+  const sec = S.mkt.doc.sectors.find((x) => x.name === name), v = sec && sec[mktBasis()].avg;
+  return `<div class="why ${cls(v)}" title="Its sector's average move ${mktBasis() === "open" ? "since the open" : "since yesterday"}">${esc(name)} ${pct(v)}</div>`;
+}
+function mkBar(v, max) { return `<span class="mk-bar">${v ? `<i class="${v > 0 ? "u" : "d"}" style="width:${Math.min(50, 50 * Math.abs(v) / max)}%"></i>` : ""}</span>`; }
+function oiNum(v) { const a = Math.abs(v), s = v < 0 ? "−" : "+"; return s + (a >= 1e7 ? (a / 1e7).toFixed(2) + " Cr" : (a / 1e5).toFixed(1) + " L"); }
+function renderMarket() {
+  const d = S.mkt.doc, box = $("mktBox"); if (!d) return;
+  const b = mktBasis();
+  $("mktAt").textContent = d.at ? "at " + d.at + " IST" : "";
+  document.querySelectorAll("#mktCtl [data-basis]").forEach((x) => { x.classList.toggle("on", x.dataset.basis === b); x.setAttribute("aria-pressed", x.dataset.basis === b); x.disabled = x.dataset.basis === "open" && d.has_open === false; });
+  document.querySelectorAll("#mktCtl [data-n]").forEach((x) => { x.classList.toggle("on", Number(x.dataset.n) === S.mkt.n); x.setAttribute("aria-pressed", Number(x.dataset.n) === S.mkt.n); });
+  if (d.error) { box.innerHTML = `<div class="err">${esc(d.error)}</div>`; return; }
+  const br = d.breadth[b], tot = Math.max(1, br.up + br.down + br.flat), by = {};
+  for (const x of d.stocks) by[x.s] = x;
+  let h = `<div class="mk-sub">Stocks up and down ${b === "open" ? "since the open" : "since yesterday"} · ${d.breadth.total}${d.demo ? "" : " of the Nifty 500"}</div>
+    <div class="mk-breadth" role="img" aria-label="${br.up} up, ${br.down} down, ${br.flat} unchanged"><i class="u" style="width:${100 * br.up / tot}%">${br.up} UP</i><i class="d" style="width:${100 * br.down / tot}%">${br.down} DOWN</i></div>`;
+  const o = d.oi;
+  if (o && o.put_chg != null && o.call_chg != null) h += `<div class="mk-oi" title="Open interest added today in the ${o.strikes} strikes either side of the Nifty, nearest expiry, from FYERS. It cannot say who opened the contracts. Not a signal."><span>NIFTY OPTIONS ${esc(o.at)}</span><span>puts <b>${oiNum(o.put_chg)}</b></span><span>calls <b>${oiNum(o.call_chg)}</b></span><span>put/call ratio <b>${o.pcr == null ? "—" : fmt(o.pcr)}</b></span><span>${o.put_chg > o.call_chg ? "more puts added" : "more calls added"}</span>${(o.trend || []).length > 2 ? '<canvas id="oiSpark" aria-hidden="true"></canvas>' : ""}</div>`;
+  else h += `<div class="mk-oi">${d.demo ? "Nifty options: not in the demo" : d.source === "fyers" ? "Nifty options: no reading from FYERS yet" : "Nifty options: needs today's FYERS login"}</div>`;
+  const secs = d.sectors.slice().sort((x, y) => (y[b].avg || 0) - (x[b].avg || 0)), smax = Math.max(0.3, ...secs.map((x) => Math.abs(x[b].avg || 0)));
+  const fast = (list, none) => list.length ? list.map((s) => `<button class="mk-row fst" data-sym="${esc(s)}" title="${esc(by[s].n)} · ${esc(by[s].sec)}"><span>${esc(s)}</span><span class="v ${cls(by[s].pace)}">${pct(by[s].pace)}</span></button>`).join("") : `<div class="note">${none}</div>`;
+  const none = d.has_pace ? "None" : "Fills in after about five minutes";
+  h += `<div class="mk-top"><div><div class="mk-sub">Sectors, strongest first</div>` + secs.map((x) => `<button class="mk-row sec ${S.mkt.sector === x.name ? "on" : ""}" data-sector="${esc(x.name)}" aria-pressed="${S.mkt.sector === x.name}" title="${esc(x.name)}: average of its ${x.total} stocks"><span>${esc(x.name)}</span>${mkBar(x[b].avg, smax)}<span class="v ${cls(x[b].avg)}">${pct(x[b].avg)}</span><span class="v muted" title="stocks up / stocks down">${x[b].up}/${x[b].down}</span></button>`).join("") +
+    `</div><div><div class="mk-sub">Moving fastest · last 5 minutes</div><div class="mk-fast"><div>${fast(d.rising, none)}</div><div>${fast(d.falling, none)}</div></div></div></div>`;
+  const pick = S.mkt.sector && secs.some((x) => x.name === S.mkt.sector) ? secs.filter((x) => x.name === S.mkt.sector) : secs;
+  h += `<div class="row" style="margin:20px 0 10px"><span class="mk-sub" style="margin:0">${pick.length === 1 ? "All of " + esc(pick[0].name) : "Biggest movers in each sector"}</span>${pick.length === 1 ? '<button class="sm" data-sector="">SHOW ALL SECTORS</button>' : ""}</div><div class="mk-cards" ${pick.length === 1 ? 'style="grid-template-columns:minmax(0,1fr)"' : ""}>`;
+  h += pick.map((sec) => {
+    let rows = d.stocks.filter((x) => x.sec === sec.name && x[b] != null).sort((x, y) => Math.abs(y[b]) - Math.abs(x[b]));
+    if (pick.length > 1) rows = rows.slice(0, S.mkt.n);
+    rows.sort((x, y) => y[b] - x[b]);
+    const max = Math.max(0.5, ...rows.map((x) => Math.abs(x[b])));
+    return `<div class="mk-card"><h3><span>${esc(sec.name)}</span><span class="mono ${cls(sec[b].avg)}">${pct(sec[b].avg)}</span></h3><div class="mk-row stk mk-head"><span>Stock</span><span></span><span class="v">Move</span><span class="v">5 min</span></div>` +
+      rows.map((x) => `<button class="mk-row stk" data-sym="${esc(x.s)}" title="${esc(x.n)} · ${fmt(x.p)}"><span>${esc(x.s)}</span>${mkBar(x[b], max)}<span class="v ${cls(x[b])}">${pct(x[b])}</span><span class="v ${cls(x.pace)}">${x.pace == null ? "—" : pct(x.pace)}</span></button>`).join("") + "</div>";
+  }).join("") + `</div><div class="note" style="margin-top:12px">A sector is the plain average of its stocks${d.demo ? "" : " in the Nifty 500 (NSE's own grouping)"}, not NSE's weighted index. For your own judgement only: the scanner, plan and risk check do not use it.${d.note ? " " + esc(d.note) : ""}</div>`;
+  box.innerHTML = h;
+  if ($("oiSpark")) spark($("oiSpark"), o.trend, "#00e5ff");
+}
+function bindMarket() {
+  $("market").addEventListener("click", (e) => {
+    const t = e.target.closest("[data-basis],[data-n],[data-sector],[data-sym]"); if (!t) return;
+    if (t.dataset.sym) { selectSymbol(t.dataset.sym); $("symName").scrollIntoView({ behavior: "smooth", block: "center" }); return; }
+    if (t.dataset.basis) S.mkt.basis = t.dataset.basis;
+    if (t.dataset.n) S.mkt.n = Number(t.dataset.n);
+    if (t.dataset.sector != null) S.mkt.sector = S.mkt.sector === t.dataset.sector ? null : t.dataset.sector || null;
+    try { localStorage.setItem("mkt", JSON.stringify({ basis: S.mkt.basis, n: S.mkt.n })); } catch (err) { }
+    renderMarket(); renderHits();
+  });
+  document.addEventListener("visibilitychange", refreshMarket);
 }
 async function refreshNews() {
   try {
@@ -1297,7 +1400,7 @@ function connect() {
   es.onerror = () => { $("phase").innerHTML = '<span class="down pulse">●</span> RECONNECTING…'; };
 }
 async function boot() {
-  Chart.init(); bindLists(); bindOrderBox(); bindPos();
+  Chart.init(); bindLists(); bindOrderBox(); bindPos(); bindMarket();
   $("btnScan").onclick = (e) => doScan(e.currentTarget);
   $("btnEntry").onclick = (e) => doEntry(e.currentTarget);
   $("btnPlan").onclick = (e) => doPlan(e.currentTarget);
@@ -1340,9 +1443,10 @@ async function boot() {
   await Promise.all([refreshState(), refreshBook()]);
   const first = S.symbol || (S.hits[0] && rankedHits()[0].symbol) || (S.status.favorites || [])[0];
   if (first) selectSymbol(first);
-  connect(); refreshNews();
+  connect(); refreshNews(); refreshMarket();
   setInterval(refreshBook, 5000);
   setInterval(refreshNews, 180000);
+  setInterval(refreshMarket, S.status.demo ? 3000 : 15000);
 }
 boot();
 </script>

@@ -108,6 +108,31 @@ the stop but shares are left, which FYERS' price protection on market orders
 can cause. Keep the dashboard open while a live trade is on. This has been
 tested against a fake FYERS only: watch the first trade in the FYERS app too.
 
+## Market Now
+
+The panel at the bottom of the page is about the whole market, not one stock.
+It is for your own judgement: the scanner, the plan and the risk check never
+read it.
+
+- **Up and down bar**: how many Nifty 500 stocks are up and down.
+- **Nifty options line**: open interest added today in puts and calls near the
+  Nifty's price, from FYERS. It cannot say who opened the contracts, so it is
+  not a signal. It needs today's FYERS login.
+- **Sectors, strongest first**: each is the plain average move of its Nifty 500
+  stocks, in NSE's own grouping (the list is downloaded once a week), so it can
+  differ from NSE's weighted sector index. Click one to see all its stocks.
+- **Moving fastest**: the stocks that moved most in the last five minutes. It
+  fills in about five minutes after the dashboard starts.
+- **A card for each sector** with its biggest movers. Click a stock to chart it.
+
+**FROM OPEN / FROM YESTERDAY** switches what every move is measured from. Each
+scanner hit shows its sector and that sector's move; a stock outside the Nifty
+500 shows none. It refreshes every 15 seconds on Prime with bulk quotes, every
+minute without them, every 3 minutes on the standard plan and every 5 on Yahoo
+(which has no opening prices, so only FROM YESTERDAY works). During a live
+session one line every five minutes goes to `trader/market-log.jsonl` on your
+computer, so you can test later whether green sectors helped.
+
 ## FYERS
 
 **CONNECT FYERS** in the top bar:

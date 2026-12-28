@@ -76,6 +76,10 @@ td, th { overflow-wrap: anywhere; }
   .top { grid-template-columns: 1fr; }
 }
 
+.postable th, .postable td[data-l="Qty"], .postable td[data-l="Avg"], .postable td[data-l="LTP"] { white-space: nowrap; overflow-wrap: normal; }
+.postable .err { padding: 5px 8px; margin: 4px 0; }
+.note.up { color: var(--up); } .note.amber { color: var(--amber); }
+.acts { text-align: right; } .acts button { margin: 2px 0; }
 /* ---------------------------------------------------------------- panels */
 .panel { background: var(--panel); border: 1px solid var(--line); border-radius: var(--r);
   backdrop-filter: blur(14px) saturate(140%); -webkit-backdrop-filter: blur(14px) saturate(140%);
@@ -89,10 +93,10 @@ td, th { overflow-wrap: anywhere; }
 .ph .row { flex-wrap: wrap; justify-content: flex-end; }
 .trailbox { display: inline-flex; align-items: center; gap: 6px; font-size: 11px; letter-spacing: .08em; color: var(--text); cursor: pointer; text-transform: uppercase; }
 .trailbox input { width: 15px; height: 15px; accent-color: var(--amber); }
-.trailtag { font-family: var(--mono); font-size: 9.5px; color: var(--amber); }
+.trailtag { font-family: var(--mono); font-size: 11px; color: var(--amber); }
 .more { width: 100%; justify-content: center; margin-top: 6px; }
 .ph h2 { margin: 0; font-size: 11px; letter-spacing: .22em; text-transform: uppercase; font-weight: 600; color: var(--muted); display: flex; align-items: center; gap: 8px; }
-.ph h2 .idx { color: var(--cyan); font-family: var(--mono); font-size: 10px; }
+.ph h2 .idx { color: var(--cyan); font-family: var(--mono); font-size: 11px; }
 .pb { padding: 12px 14px; position: relative; }
 .corner { position: absolute; width: 10px; height: 10px; border-color: var(--cyan); opacity: .6; }
 .corner.tl { top: 6px; left: 6px; border-top: 1px solid; border-left: 1px solid; }
@@ -117,7 +121,7 @@ input, select { font-family: var(--mono); font-size: 12px; color: var(--text); b
 input::placeholder { color: var(--dim); }
 .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 .spacer { flex: 1; }
-.chip { display: inline-flex; align-items: center; gap: 6px; font-family: var(--mono); font-size: 10.5px; letter-spacing: .08em;
+.chip { display: inline-flex; align-items: center; gap: 6px; font-family: var(--mono); font-size: 11px; letter-spacing: .08em;
   padding: 4px 9px; border-radius: 999px; border: 1px solid var(--line-hi); background: rgba(0, 229, 255, .06); color: var(--text); text-transform: uppercase; }
 .chip .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--muted); box-shadow: 0 0 8px currentColor; }
 .chip.ok .dot { background: var(--up); color: var(--up); }
@@ -126,12 +130,12 @@ input::placeholder { color: var(--dim); }
 .chip.live { border-color: var(--down); background: rgba(255, 61, 113, .14); color: #ffd3de; }
 .chip.paper { border-color: var(--cyan); }
 .chip.demo { border-color: var(--violet); background: rgba(139, 92, 255, .16); }
-.src { font-family: var(--mono); font-size: 9px; letter-spacing: .1em; padding: 2px 6px; border-radius: 5px; border: 1px solid var(--line); color: var(--muted); text-transform: uppercase; white-space: nowrap; }
+.src { font-family: var(--mono); font-size: 11px; letter-spacing: .1em; padding: 2px 6px; border-radius: 5px; border: 1px solid var(--line); color: var(--muted); text-transform: uppercase; white-space: nowrap; }
 .src.fyers { color: var(--up); border-color: rgba(43,255,154,.45); background: rgba(43,255,154,.08); }
 .src.yahoo { color: var(--amber); border-color: rgba(255,176,32,.45); background: rgba(255,176,32,.08); }
 .src.error { color: var(--down); border-color: rgba(255,61,113,.55); background: rgba(255,61,113,.10); }
 .src.demo { color: #cbb8ff; border-color: rgba(139,92,255,.5); background: rgba(139,92,255,.12); }
-.tag { font-family: var(--mono); font-size: 9.5px; padding: 2px 6px; border-radius: 5px; background: rgba(139, 92, 255, .18); color: #cbb8ff; letter-spacing: .05em; text-transform: uppercase; }
+.tag { font-family: var(--mono); font-size: 11px; padding: 2px 6px; border-radius: 5px; background: rgba(139, 92, 255, .18); color: #cbb8ff; letter-spacing: .05em; text-transform: uppercase; }
 .pulse { animation: pulse 1.6s ease-in-out infinite; }
 @keyframes pulse { 50% { opacity: .35; } }
 .empty { color: var(--muted); font-size: 12px; padding: 6px 0; line-height: 1.5; }
@@ -145,7 +149,7 @@ input::placeholder { color: var(--dim); }
 .logo svg { width: 22px; height: 22px; }
 .brand h1 { margin: 0; font-size: 15px; letter-spacing: .3em; font-weight: 700; }
 .brand h1 b { color: var(--cyan); text-shadow: var(--glow-c); }
-.brand .sub { color: var(--muted); font-size: 10.5px; letter-spacing: .18em; margin-top: 2px; font-family: var(--mono); }
+.brand .sub { color: var(--muted); font-size: 11px; letter-spacing: .18em; margin-top: 2px; font-family: var(--mono); }
 .session { min-width: 0; }
 .session .clockrow { display: flex; align-items: baseline; gap: 14px; flex-wrap: wrap; }
 .bigclock { font-family: var(--mono); font-size: 26px; font-weight: 700; letter-spacing: .04em; text-shadow: var(--glow-c); }
@@ -157,11 +161,11 @@ input::placeholder { color: var(--dim); }
 .track .zone { position: absolute; top: 0; bottom: 0; }
 .track .mk { position: absolute; top: 4px; width: 1px; height: 16px; background: rgba(255, 255, 255, .25); }
 .track .mk.hi span { top: -11px; }
-.track .mk span { position: absolute; top: 15px; transform: translateX(-50%); font-family: var(--mono); font-size: 9px; color: var(--muted); white-space: nowrap; }
+.track .mk span { position: absolute; top: 15px; transform: translateX(-50%); font-family: var(--mono); font-size: 11px; color: var(--muted); white-space: nowrap; }
 .track .now { position: absolute; top: 2px; width: 3px; height: 20px; border-radius: 2px; background: #fff; box-shadow: 0 0 14px var(--cyan), 0 0 4px #fff; transform: translateX(-1px); transition: left .6s ease; }
 .statusbox { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; justify-content: flex-end; }
 .pnlbox { text-align: right; padding-left: 14px; border-left: 1px solid var(--line); }
-.pnlbox .lbl { font-size: 10px; letter-spacing: .2em; color: var(--muted); }
+.pnlbox .lbl { font-size: 11px; letter-spacing: .2em; color: var(--muted); }
 .pnlbox .val { font-family: var(--mono); font-size: 20px; font-weight: 700; }
 
 /* ---------------------------------------------------------------- lists */
@@ -171,8 +175,8 @@ input::placeholder { color: var(--dim); }
 .li.active { background: linear-gradient(90deg, rgba(0, 229, 255, .14), transparent); border-color: var(--line-hi); }
 .li .sym { font-weight: 700; letter-spacing: .05em; display: flex; align-items: center; gap: 6px; }
 .li .px { font-family: var(--mono); text-align: right; }
-.li .why { grid-column: 1 / -1; color: var(--muted); font-size: 10.5px; line-height: 1.35; }
-.score { font-family: var(--mono); font-size: 10px; font-weight: 700; padding: 1px 6px; border-radius: 5px; border: 1px solid currentColor; }
+.li .why { grid-column: 1 / -1; color: var(--muted); font-size: 11px; line-height: 1.35; }
+.score { font-family: var(--mono); font-size: 11px; font-weight: 700; padding: 1px 6px; border-radius: 5px; border: 1px solid currentColor; }
 .score.hi { color: #2bff9a; } .score.mid { color: #ffc24b; } .score.lo { color: #ff7a9a; }
 .li .meta { grid-column: 1 / -1; display: flex; gap: 8px; align-items: center; color: var(--muted); font-size: 11px; font-family: var(--mono); }
 .li canvas { width: 70px; height: 22px; }
@@ -186,7 +190,7 @@ input::placeholder { color: var(--dim); }
 .symhead .s { font-size: 24px; font-weight: 700; letter-spacing: .08em; }
 .symhead .p { font-family: var(--mono); font-size: 24px; font-weight: 700; }
 .symhead .c { font-family: var(--mono); font-size: 13px; }
-.legend { display: flex; gap: 12px; flex-wrap: wrap; font-family: var(--mono); font-size: 10.5px; color: var(--muted); }
+.legend { display: flex; gap: 12px; flex-wrap: wrap; font-family: var(--mono); font-size: 11px; color: var(--muted); }
 .legend i { display: inline-block; width: 14px; height: 2px; vertical-align: middle; margin-right: 5px; }
 .tip { position: absolute; pointer-events: none; font-family: var(--mono); font-size: 11px; background: rgba(5, 9, 20, .92);
   border: 1px solid var(--line-hi); border-radius: 9px; padding: 7px 9px; display: none; z-index: 5; white-space: nowrap; box-shadow: var(--glow-c); }
@@ -203,8 +207,8 @@ input::placeholder { color: var(--dim); }
 .node.warn .orb { border-color: var(--amber); color: var(--amber); box-shadow: 0 0 14px rgba(255, 176, 32, .4); }
 .node.bad .orb { border-color: var(--down); color: var(--down); box-shadow: 0 0 14px rgba(255, 61, 113, .45); }
 .node.now .orb { border-color: var(--magenta); color: var(--magenta); box-shadow: var(--glow-m); animation: pulse 1.6s infinite; }
-.node .nm { font-size: 9.5px; letter-spacing: .16em; color: var(--muted); text-transform: uppercase; }
-.node .st { font-family: var(--mono); font-size: 10px; color: var(--text); min-height: 13px; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 0 3px; }
+.node .nm { font-size: 11px; letter-spacing: .16em; color: var(--muted); text-transform: uppercase; }
+.node .st { font-family: var(--mono); font-size: 11px; color: var(--text); min-height: 13px; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 0 3px; }
 @media (max-width: 820px) { .demobar .muted, .demobar .chip { display: none; } .demobar { gap: 6px; padding: 8px 10px; } }
 @media (max-width: 820px) { .pipe { grid-template-columns: repeat(3, 1fr); row-gap: 14px; } .node::after { display: none; } }
 
@@ -214,7 +218,7 @@ input::placeholder { color: var(--dim); }
 .kv dd { margin: 0; font-family: var(--mono); text-align: right; }
 .stat3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
 .stat { background: rgba(255, 255, 255, .025); border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; }
-.stat .l { font-size: 9.5px; letter-spacing: .16em; color: var(--muted); text-transform: uppercase; }
+.stat .l { font-size: 11px; letter-spacing: .16em; color: var(--muted); text-transform: uppercase; }
 .stat .v { font-family: var(--mono); font-size: 17px; font-weight: 700; margin-top: 3px; }
 .verdict { font-size: 12.5px; line-height: 1.5; padding: 9px 11px; border-radius: 10px; background: rgba(139, 92, 255, .10); border: 1px solid rgba(139, 92, 255, .35); }
 .gauge { display: grid; grid-template-columns: 128px 1fr; gap: 12px; align-items: center; }
@@ -228,30 +232,30 @@ input::placeholder { color: var(--dim); }
 .bar > i { display: block; height: 100%; border-radius: 7px; background: linear-gradient(90deg, var(--cyan), var(--violet)); }
 .bar.hot > i { background: linear-gradient(90deg, var(--amber), var(--down)); }
 table { width: 100%; border-collapse: collapse; font-size: 12px; }
-th { text-align: left; font-weight: 500; font-size: 10px; letter-spacing: .14em; color: var(--muted); text-transform: uppercase; padding: 6px 6px; border-bottom: 1px solid var(--line); }
+th { text-align: left; font-weight: 500; font-size: 11px; letter-spacing: .14em; color: var(--muted); text-transform: uppercase; padding: 6px 6px; border-bottom: 1px solid var(--line); }
 td { padding: 7px 6px; border-bottom: 1px solid rgba(255, 255, 255, .04); font-family: var(--mono); }
 td:first-child { font-family: var(--sans); font-weight: 700; }
 .news .it { padding: 8px 2px; border-bottom: 1px solid rgba(255, 255, 255, .05); display: grid; grid-template-columns: 54px 1fr; gap: 8px; }
-.news .t { font-family: var(--mono); font-size: 10.5px; color: var(--muted); }
+.news .t { font-family: var(--mono); font-size: 11px; color: var(--muted); }
 .news .h { font-size: 12.5px; line-height: 1.4; }
 .news .imp { color: var(--magenta); font-weight: 700; margin-right: 4px; }
 .news .chips { display: flex; flex-wrap: wrap; gap: 5px; padding: 2px 0 8px; border-bottom: 1px solid rgba(255, 255, 255, .06); }
-.news .nchip { font-family: var(--mono); font-size: 10px; padding: 2px 8px; border-radius: 99px; border: 1px solid rgba(139, 92, 255, .35); background: none; color: var(--muted); cursor: pointer; letter-spacing: .03em; }
+.news .nchip { font-family: var(--mono); font-size: 11px; padding: 2px 8px; border-radius: 99px; border: 1px solid rgba(139, 92, 255, .35); background: none; color: var(--muted); cursor: pointer; letter-spacing: .03em; }
 .news .nchip.sym { color: #9fe8ff; border-color: rgba(43, 214, 255, .35); }
 .news .nchip.on { background: rgba(139, 92, 255, .28); color: #fff; border-color: #8b5cff; }
 .news .story { padding: 9px 2px; border-bottom: 1px solid rgba(255, 255, 255, .05); }
 .news.pulseview .stories { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 0 22px; }
 .news.pulseview .chips { position: sticky; top: -14px; background: #0c1222; z-index: 1; padding-top: 4px; }
-.news .count { font-family: var(--mono); font-size: 10px; color: #cbb8ff; }
+.news .count { font-family: var(--mono); font-size: 11px; color: #cbb8ff; }
 .modal.wide .panel { width: min(1180px, 100%); }
 .news .story > a { font-size: 13px; font-weight: 600; line-height: 1.35; color: var(--text); text-decoration: none; }
 .news .story > a:hover { color: #cbb8ff; }
 .news .sum { font-size: 11.5px; line-height: 1.4; color: var(--muted); margin-top: 3px; }
-.news .by { font-family: var(--mono); font-size: 10px; color: var(--muted); margin-top: 4px; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.news .by { font-family: var(--mono); font-size: 11px; color: var(--muted); margin-top: 4px; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
 .news .rel { margin: 5px 0 0 10px; padding-left: 8px; border-left: 2px solid rgba(139, 92, 255, .35); }
 .news .rel div { font-size: 11.5px; line-height: 1.35; margin: 3px 0; }
 .news .rel a { color: var(--text); opacity: .85; text-decoration: none; }
-.news .rel span { font-family: var(--mono); font-size: 9.5px; color: var(--muted); }
+.news .rel span { font-family: var(--mono); font-size: 11px; color: var(--muted); }
 .news .mv { font-size: 12px; padding: 6px 2px; border-bottom: 1px solid rgba(255, 255, 255, .05); }
 
 /* ---------------------------------------------------------------- demo bar, toasts, modal */
@@ -273,16 +277,35 @@ td:first-child { font-family: var(--sans); font-weight: 700; }
 .suggest .opt { display: flex; gap: 10px; align-items: baseline; padding: 7px 10px; border-radius: 7px; cursor: pointer; }
 .suggest .opt b { font-family: var(--mono); font-size: 12.5px; color: var(--text); letter-spacing: .02em; }
 .suggest .opt span { font-size: 11.5px; color: var(--muted); }
-.suggest .opt em { margin-left: auto; font-style: normal; font-family: var(--mono); font-size: 9.5px; color: #cbb8ff; }
+.suggest .opt em { margin-left: auto; font-style: normal; font-family: var(--mono); font-size: 11px; color: #cbb8ff; }
 .suggest .opt.on, .suggest .opt:hover { background: rgba(139, 92, 255, .22); }
 .suggest .none { padding: 8px 10px; font-size: 11.5px; color: var(--muted); }
 .modal .panel { width: min(560px, 100%); max-height: calc(100vh - 40px); overflow: auto; }
 .field { display: flex; flex-direction: column; gap: 5px; margin-bottom: 10px; }
-.field label { font-size: 10.5px; letter-spacing: .14em; color: var(--muted); text-transform: uppercase; }
+.field label { font-size: 11px; letter-spacing: .14em; color: var(--muted); text-transform: uppercase; }
 .note { font-size: 11.5px; color: var(--muted); line-height: 1.5; }
 .spin { width: 12px; height: 12px; border: 2px solid rgba(255, 255, 255, .2); border-top-color: var(--cyan); border-radius: 50%; animation: rot .7s linear infinite; display: inline-block; }
 @keyframes rot { to { transform: rotate(360deg); } }
 footer { position: relative; z-index: 2; text-align: center; color: var(--dim); font-size: 11px; padding: 0 16px 24px; font-family: var(--mono); }
+
+/* ---------------------------------------------------------------- phone: last, so it wins */
+@media (max-width: 820px) {
+  .top { grid-template-columns: minmax(0, 1fr); gap: 12px; }
+  .statusbox { justify-content: flex-start; }
+  .pnlbox { margin-left: auto; }
+}
+@media (max-width: 560px) {
+  .track .mk span { font-size: 0; }
+  .track .mk:first-of-type span, .track .mk:last-of-type span { font-size: 11px; }
+  .postable thead { display: none; }
+  .postable, .postable tbody { display: block; }
+  .postable tr { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px 10px; padding: 10px 0; border-bottom: 1px solid var(--line); }
+  .postable td { padding: 0; border: 0; }
+  .postable td:first-child, .postable td:nth-child(5), .postable .acts { grid-column: 1 / -1; }
+  .postable td[data-l]::before { content: attr(data-l); display: block; font-size: 11px; letter-spacing: .1em; color: var(--muted); }
+  .postable .acts { text-align: left; padding-top: 6px; }
+  .postable .acts button { min-height: 38px; }
+}
 </style>
 </head>
 <body>
@@ -319,7 +342,7 @@ footer { position: relative; z-index: 2; text-align: center; color: var(--dim); 
   <span class="mono" id="scrubLbl" style="min-width:42px">09:50</span>
   <button class="sm ghost" id="btnFlatby" title="Jump the replay to 15:05, after flat-by (no saved charts after 10:45: the last price is used)">15:05</button>
   <button class="sm ghost" id="btnReset" title="Clear the demo's trades and start again">RESET</button>
-  <span class="muted" style="font-size:10.5px">saved data: 9:15–10:45</span>
+  <span class="muted" style="font-size:11px">saved data: 9:15–10:45</span>
 </div>
 
   <!-- ================================================================ left -->
@@ -349,10 +372,6 @@ footer { position: relative; z-index: 2; text-align: center; color: var(--dim); 
         </form>
         <div class="list favgrid scrolly" id="favs"></div>
       </div>
-    </section>
-    <section class="panel">
-      <div class="ph"><h2><span class="idx">07</span>News &amp; NSE filings <span class="src" data-src="news"></span></h2><button class="sm ghost" id="btnNews" aria-label="Refresh news">↻</button></div>
-      <div class="pb news" id="newsBox"><div class="empty">Loading…</div></div>
     </section>
   </aside>
 
@@ -390,6 +409,10 @@ footer { position: relative; z-index: 2; text-align: center; color: var(--dim); 
         <div class="pb" id="journalBox"><div class="empty">Closed trades show here.</div></div>
       </section>
     </div>
+    <section class="panel">
+      <div class="ph"><h2><span class="idx">07</span>News &amp; NSE filings <span class="src" data-src="news"></span></h2><button class="sm ghost" id="btnNews" aria-label="Refresh news">↻</button></div>
+      <div class="pb news" id="newsBox"><div class="empty">Loading…</div></div>
+    </section>
   </main>
 
   <!-- ================================================================ right -->
@@ -504,7 +527,7 @@ const Chart = {
     const Y = (p) => PADT + (hi - p) / (hi - lo) * plotH;
 
     // grid + price axis
-    g.font = "10.5px JetBrains Mono, monospace"; g.textAlign = "left"; g.textBaseline = "middle";
+    g.font = "11px JetBrains Mono, monospace"; g.textAlign = "left"; g.textBaseline = "middle";
     const step = niceStep((hi - lo) / 6);
     for (let p = Math.ceil(lo / step) * step; p <= hi; p += step) {
       const y = Y(p); g.strokeStyle = "rgba(0,229,255,0.06)"; g.lineWidth = 1; g.beginPath(); g.moveTo(PADL, y); g.lineTo(PADL + plotW, y); g.stroke();
@@ -516,7 +539,7 @@ const Chart = {
       const lbl = hm(t);
       if (lbl.endsWith(":15") && (lbl.startsWith("09") || true) && ((t - t0) % 3600 === 0)) {
         const x = X(t); g.strokeStyle = "rgba(0,229,255,0.05)"; g.beginPath(); g.moveTo(x, PADT); g.lineTo(x, H - PADB); g.stroke();
-        g.fillStyle = "#4f6488"; g.fillText(lbl, x, H - PADB + 6);
+        g.fillStyle = "#4f6488"; g.fillText(lbl, Math.max(x, g.measureText(lbl).width / 2 + 1), H - PADB + 6);
       }
     }
     // opening range box
@@ -569,7 +592,7 @@ const Chart = {
     if (this.opts.now) {
       const x = X(this.opts.now); if (x > PADL && x < PADL + plotW) {
         g.strokeStyle = "rgba(255,255,255,0.35)"; g.setLineDash([2, 3]); g.beginPath(); g.moveTo(x, PADT); g.lineTo(x, H - PADB); g.stroke(); g.setLineDash([]);
-        g.fillStyle = "#fff"; g.font = "9.5px JetBrains Mono, monospace"; g.textAlign = "center"; g.fillText("NOW", x, PADT + 4);
+        g.fillStyle = "#fff"; g.font = "11px JetBrains Mono, monospace"; g.textAlign = "center"; g.fillText("NOW", x, PADT + 4);
       }
     }
     // crosshair + tip
@@ -591,7 +614,7 @@ const Chart = {
 };
 function niceStep(raw) { const p = Math.pow(10, Math.floor(Math.log10(raw || 1))); const n = raw / p; return (n < 1.5 ? 1 : n < 3 ? 2 : n < 7 ? 5 : 10) * p; }
 function pill(g, x, y, text, color, maxw, solid) {
-  g.font = "10px JetBrains Mono, monospace"; const w = Math.min(maxw, g.measureText(text).width + 10);
+  g.font = "11px JetBrains Mono, monospace"; const w = Math.min(maxw, g.measureText(text).width + 10);
   g.fillStyle = solid ? color : "rgba(5,9,20,0.92)"; g.strokeStyle = color; g.lineWidth = 1;
   roundRect(g, x, y - 8, w, 16, 4); g.fill(); g.stroke();
   g.fillStyle = solid ? "#001018" : color; g.textAlign = "left"; g.textBaseline = "middle"; g.fillText(text, x + 5, y + 0.5, w - 8);
@@ -656,7 +679,7 @@ function renderTrack(m, c) {
   $("track").innerHTML = `<div class="rail"><div class="zone" style="left:${P(555)}%;width:${P(570) - P(555)}%;background:rgba(139,92,255,.25)"></div>
     <div class="zone" style="left:${P(minutes(c.no_entries_after || "14:45"))}%;right:0;background:rgba(255,176,32,.18)"></div>
     <div class="fill" style="width:${P(m)}%"></div></div>` +
-    marks.map(([t, l, up]) => `<div class="mk ${up ? "hi" : ""}" style="left:${P(minutes(t))}%"><span>${l}</span></div>`).join("") +
+    marks.map(([t, l, up]) => `<div class="mk ${up ? "hi" : ""}" style="left:${P(minutes(t))}%"><span${l.startsWith("FLAT") ? ' style="transform:translateX(-88%)"' : ""}>${l}</span></div>`).join("") +
     (m >= a && m <= b ? `<div class="now" style="left:${P(m)}%"></div>` : "");
 }
 
@@ -802,6 +825,11 @@ function renderPlan() {
     for (const w of p.warnings || []) html += `<div class="note amber" style="margin-top:6px">⚠ ${esc(w)}</div>`;
   }
   box.innerHTML = html || '<div class="empty">Pick a symbol, then CHECK: the entry timer watches for a 5-minute close above the opening range.</div>';
+  if (p) {                                   // the menus show the rules this plan was made with
+    $("stopRule").value = p.stop_rule === "or_low" ? "or-low" : p.stop_rule === "atr" ? "atr:1" : "";
+    const near = [["1R", 1], ["1.5R", 1.5], ["", 2], ["3R", 3]].sort((x, y) => Math.abs(x[1] - p.target_r) - Math.abs(y[1] - p.target_r))[0];
+    $("tgtRule").value = p.target_r ? near[0] : "";
+  }
   const rp = $("btnReplan"); if (rp) rp.onclick = () => busy("plan", rp, async () => { await api("/api/plan", { stop: $("stopRule").value || undefined, target: $("tgtRule").value || undefined }); await refreshState(); });
 }
 function renderTM() {
@@ -895,16 +923,19 @@ function renderBook() {
     <div class="stat"><div class="l">Trades today</div><div class="v">${L.trades} <span class="muted" style="font-size:12px">/ ${L.max_trades || "—"}</span></div>${bar(L.trades, L.max_trades)}</div>
     <div class="stat"><div class="l">Open risk + lost today</div><div class="v">${inr((L.at_risk || 0), 0)} <span class="muted" style="font-size:12px">/ ${inr(L.max_daily_loss, 0)}</span></div>${bar((L.at_risk || 0) + (L.loss_today || 0), L.max_daily_loss, true)}</div></div>`;
   if (b.positions.length) {
-    html += `<table style="margin-top:10px"><thead><tr><th>Symbol</th><th>Qty</th><th>Avg</th><th>LTP</th><th>P&amp;L</th><th></th></tr></thead><tbody>` +
+    html += `<table class="postable" style="margin-top:10px"><thead><tr><th>Symbol</th><th>Qty</th><th>Avg</th><th>LTP</th><th>P&amp;L</th><th></th></tr></thead><tbody>` +
       b.positions.map((p) => {
         let prog = "";
         const tr = p.trail;
         const trailInfo = tr ? `<div class="trailtag">STOP ${fmt(tr.stop)}${tr.stop > tr.initial ? " ↑ from " + fmt(tr.initial) : ""}${tr.breakeven ? " · breakeven ✓" : " · breakeven at 1R"}</div>${tr.note ? `<div class="note amber">⚠ ${esc(tr.note)}</div>` : ""}` : "";
         if (p.stop && p.target && p.price) { const f = Math.max(0, Math.min(1, (p.price - p.stop) / (p.target - p.stop)));
-          prog = `<div class="bar" style="margin-top:4px;width:110px"><i style="width:${f * 100}%;background:linear-gradient(90deg,#ff3d71,#ffb020,#2bff9a)"></i></div><div class="muted" style="font-size:9.5px">stop ${fmt(p.stop)} → tgt ${fmt(p.target)}</div>`; }
-        return `<tr><td>${esc(p.symbol)}</td><td>${p.shares}</td><td>${fmt(p.avg)}</td><td>${fmt(p.price)}</td>
-          <td class="${cls(p.pnl)}" title="${p.charges_est != null ? `After about ${inr(p.charges_est)} of charges if closed now: ${inr(p.pnl_net)}` : ""}">${inr(p.pnl)}<br><span style="font-size:10px">${pct(p.pnl_pct)}</span>${prog}${trailInfo}</td>
-          <td style="text-align:right">${!S.status.paper ? `<button class="sm" data-protect="${esc(p.symbol)}">STOP-LOSS</button> ` : ""}<button class="sm danger" data-flatten="${esc(p.symbol)}">FLATTEN</button></td></tr>`;
+          prog = `<div class="bar" style="margin-top:4px;width:110px"><i style="width:${f * 100}%;background:linear-gradient(90deg,#ff3d71,#ffb020,#2bff9a)"></i></div><div class="muted" style="font-size:11px">stop ${fmt(p.stop)} → tgt ${fmt(p.target)}</div>`; }
+        const live = !S.status.paper;
+        const guard = !live ? "" : p.stop_order ? `<div class="note up">✓ stop-loss at FYERS</div>` : `<div class="err">NO STOP-LOSS AT FYERS</div>`;
+        const warn = (p.warnings || []).filter((w) => p.stop_order || !w.startsWith("NO STOP-LOSS")).map((w) => `<div class="note amber">⚠ ${esc(w)}</div>`).join("");
+        return `<tr><td>${esc(p.symbol)}</td><td data-l="Qty">${p.shares}</td><td data-l="Avg">${fmt(p.avg)}</td><td data-l="LTP">${fmt(p.price)}</td>
+          <td data-l="P&amp;L" class="${cls(p.pnl)}" title="${p.charges_est != null ? `After about ${inr(p.charges_est)} of charges if closed now: ${inr(p.pnl_net)}` : ""}">${inr(p.pnl)}<br><span style="font-size:11px">${pct(p.pnl_pct)}</span>${prog}${trailInfo}${guard}${warn}</td>
+          <td class="acts">${!live ? "" : p.stop_order ? `<button class="sm" data-cancel="${esc(p.stop_order)}" data-sym="${esc(p.symbol)}" title="Takes the stop-loss off FYERS. The position is then unprotected.">CANCEL STOP</button> ` : `<button class="sm" data-protect="${esc(p.symbol)}">STOP-LOSS</button> `}<button class="sm danger" data-flatten="${esc(p.symbol)}">FLATTEN</button></td></tr>`;
       }).join("") + "</tbody></table>";
   } else html += '<div class="empty" style="margin-top:8px">No open positions.</div>';
   if (b.broker_positions && b.broker_positions.error) html += `<div class="err" style="margin-top:8px">FYERS positions: ${esc(b.broker_positions.error)}</div>`;
@@ -918,14 +949,16 @@ function renderBook() {
     <div class="stat" title="After FYERS charges, like the backtest: ${inr(s.gross)} before charges, ${inr(s.charges)} charges"><div class="l">Net after charges</div><div class="v ${cls(s.net)}" style="font-size:14px">${inr(s.net, 0)}</div></div></div>
     <canvas id="equity" style="width:100%;height:60px;margin-top:10px"></canvas>`;
   if (b.journal.length) j += `<table style="margin-top:6px"><thead><tr><th>Symbol</th><th>Date</th><th>In → Out</th><th>Net P&amp;L</th><th>R</th></tr></thead><tbody>` +
-    b.journal.slice(-8).reverse().map((t) => `<tr><td>${esc(t.symbol)}</td><td>${esc(t.date.slice(5))}</td><td>${fmt(t.entry)} → ${fmt(t.exit)}${t.reason ? ` <span class="tag" title="${esc(EXIT_WHY[t.reason] || t.reason)}">${esc(exitLabel(t.reason))}</span>` : ""}</td><td class="${cls(t.pnl)}" title="${t.charges != null ? `${inr(t.gross)} before charges, ${inr(t.charges)} charges` : "Held overnight (delivery): charges not estimated"}">${inr(t.pnl, 0)}${t.charges != null ? `<br><span class="muted" style="font-size:10px">chg ${inr(t.charges, 0)}</span>` : ""}</td><td class="${cls(t.r)}">${t.r != null ? fmt(t.r, 2) : "—"}</td></tr>`).join("") + "</tbody></table>";
+    b.journal.slice(-8).reverse().map((t) => `<tr><td>${esc(t.symbol)}</td><td>${esc(t.date.slice(5))}</td><td>${fmt(t.entry)} → ${fmt(t.exit)}${t.reason ? ` <span class="tag" title="${esc(EXIT_WHY[t.reason] || t.reason)}">${esc(exitLabel(t.reason))}</span>` : ""}</td><td class="${cls(t.pnl)}" title="${t.charges != null ? `${inr(t.gross)} before charges, ${inr(t.charges)} charges` : "Held overnight (delivery): charges not estimated"}">${inr(t.pnl, 0)}${t.charges != null ? `<br><span class="muted" style="font-size:11px">chg ${inr(t.charges, 0)}</span>` : ""}</td><td class="${cls(t.r)}">${t.r != null ? fmt(t.r, 2) : "—"}</td></tr>`).join("") + "</tbody></table>";
   else j += '<div class="empty">Closed trades show here, with P&amp;L and R.</div>';
   $("journalBox").innerHTML = j;
   spark($("equity"), b.equity.length > 1 ? [0].concat(b.equity) : null, "#00e5ff");
 }
 function bindPos() {
   $("posBox").addEventListener("click", async (e) => {
-    const f = e.target.closest("[data-flatten]"), p = e.target.closest("[data-protect]");
+    const f = e.target.closest("[data-flatten]"), p = e.target.closest("[data-protect]"), c = e.target.closest("[data-cancel]");
+    if (c && confirm(`Cancel the stop-loss for ${c.dataset.sym} at FYERS?\n\nNothing sells it for you after that, until you press STOP-LOSS or FLATTEN.`))
+      await busy("cancel", c, async () => { const r = await api("/api/cancel", { broker_id: c.dataset.cancel }); toast(r.message.split("\n")[0], r.ok ? "warn" : "bad", 9000); await refreshBook(); });
     if (f) await busy("flat", f, async () => { const r = await api("/api/flatten", { symbol: f.dataset.flatten }); S.sizing = null; toast(r.message.split("\n").slice(0, 2).join("\n"), "warn", 9000);
       S.state.risk = r.risk; S.state.tickets = r.tickets; renderOrder(); renderPipe(); });
     if (p) await busy("prot", p, async () => { const r = await api("/api/protect", { symbol: p.dataset.protect }); toast(r.message.split("\n")[0], "warn", 9000);
@@ -1116,12 +1149,18 @@ async function analyze(btn) {
 /* ====================================================================== alerts (on screen only, never orders) */
 function checkAlerts() {
   const b = S.book, st = S.status; if (!b || !st) return;
+  for (const r of b.log || []) if (r.status === "paper-exit") {      // sold at its stop or target by the app
+    const key = "exit" + r.at + r.symbol, first = !S.sawLog;
+    if (!S.fired.has(key)) { S.fired.add(key); if (!first) toast(`${r.reason === "target" ? "🎯" : "🔻"} ${r.plain}`, r.reason === "target" ? "good" : "bad", 12000); }
+  }
+  S.sawLog = true;
+  for (const p of b.positions) for (const w of p.warnings || []) if (!S.fired.has(w.replace(/[\d.]+/g, ""))) { S.fired.add(w.replace(/[\d.]+/g, "")); toast("⚠ " + w, "bad", 15000); }
   const t = minutes(st.now_ist.split(" ")[1]), fb = minutes(st.config.flat_by || "15:00");
   for (const p of b.positions) {
     const px = (S.quotes[p.symbol] || {}).price || p.price, day = st.now_ist.slice(0, 10);
     const fire = (k, msg, kind) => { const key = day + k + p.symbol; if (!S.fired.has(key)) { S.fired.add(key); toast(msg, kind, 12000); } };
-    if (p.stop && px && px <= p.stop) fire("stop", `🔻 ${p.symbol} at ${fmt(px)}: at or under the stop ${fmt(p.stop)}. ${st.paper ? "Paper: FLATTEN to record the exit." : "The SL-M stop at FYERS should be filling: check positions."}`, "bad");
-    if (p.target && px && px >= p.target) fire("tgt", `🎯 ${p.symbol} at ${fmt(px)}: target ${fmt(p.target)} reached. Nothing sold it: FLATTEN if you want out (cancel the stop first).`, "good");
+    if (p.stop && px && px <= p.stop) fire("stop", `🔻 ${p.symbol} at ${fmt(px)}: at or under the stop ${fmt(p.stop)}. ${st.paper ? "Paper: the app records the sell." : p.stop_order ? "The stop-loss at FYERS should be filling: check it there." : "There is NO stop-loss at FYERS: FLATTEN."}`, "bad");
+    if (p.target && px && px >= p.target) fire("tgt", `🎯 ${p.symbol} at ${fmt(px)}: target ${fmt(p.target)} reached. ${st.paper ? "Paper: the app records the sell." : "Nothing sells it at FYERS: press FLATTEN if you want out (the stop-loss is cancelled first)."}`, "good");
     if (t >= fb - 10 && t < fb) fire("fb10", `⏱ ${p.symbol}: flat-by ${st.config.flat_by} in ${fb - t} min.`, "warn");
     if (t >= fb) fire("fb", st.paper ? `⏱ Flat-by: the app is closing ${p.symbol} at the ${st.config.flat_by || "15:00"} price (paper).`
       : `⏱ Flat-by time: close ${p.symbol} now. FYERS squares off INTRADAY from 3:05 PM with a charge.`, "bad");
@@ -1234,7 +1273,7 @@ function renderBacktest(r) {
     Object.entries(s.months).map(([m, v]) => `<tr><td>${esc(m)}</td><td>${v.trades}</td><td>${Math.round(100 * v.wins / v.trades)}%</td><td class="${cls(v.net)}">${inr(v.net, 0)}</td></tr>`).join("") +
     `</tbody></table>`;
   const sc = s.score_check;
-  if (sc) h += `<div style="margin-top:10px;font-family:var(--mono);font-size:10.5px;letter-spacing:.14em;color:var(--muted)">SCORE CHECK · do higher-scored trades do better?</div>
+  if (sc) h += `<div style="margin-top:10px;font-family:var(--mono);font-size:11px;letter-spacing:.14em;color:var(--muted)">SCORE CHECK · do higher-scored trades do better?</div>
     <div class="note" style="margin:4px 0">${esc(sc.verdict)} · correlation ${sc.correlation != null ? fmt(sc.correlation, 2) : "—"} (0 = no link, 1 = perfect)</div>
     <table><thead><tr><th>Score</th><th>Trades</th><th>Win %</th><th>Avg R net</th></tr></thead><tbody>` +
     sc.bands.map((b) => `<tr><td>${esc(b.band)}</td><td>${b.trades}</td><td>${Math.round(b.win_rate)}%</td><td class="${cls(b.avg_r_net)}">${b.avg_r_net >= 0 ? "+" : ""}${fmt(b.avg_r_net, 2)}</td></tr>`).join("") + `</tbody></table>`;

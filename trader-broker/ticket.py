@@ -48,6 +48,9 @@ India dates; --now "2026-10-19 10:15" pins the clock.
 """
 
 import argparse
+import functools
+import threading
+import time
 import datetime
 import hashlib
 import json
@@ -177,6 +180,12 @@ def tool_input(order):
         return {"error": "FYERS would refuse this order: %s" % e}
 
 
+def auto_stop(cfg):
+    """"auto_stop_loss" in the config (on by default): a live entry's stop-loss goes to FYERS by
+    itself when the entry fills, under the same yes. Off: ticket.py protect, with its own yes."""
+    return bool((cfg or {}).get("auto_stop_loss", True))
+
+
 def stop_leg(order, qty=None):
     """The protective stop for a filled bracket entry: an SL-M order the other way, same product."""
     stop = _f(order.get("stop_loss_stop_price")) or _f((order.get("plan") or {}).get("stop"))
@@ -202,6 +211,11 @@ def is_bracket(order):
     oc = str(order.get("order_class") or "").lower()
     legs = order.get("take_profit_limit_price") is not None or order.get("stop_loss_stop_price") is not None
     return oc == "bracket" or (not oc and legs)
+
+
+def target_of(order):
+    """The target price, or None: the bracket's, else the plan's."""
+    return _f(order.get("take_profit_limit_price")) or _f((order.get("plan") or {}).get("target"))
 
 
 def max_loss(order):
@@ -383,7 +397,16 @@ def render(order, idx, total, cfg, risk, state, today):
         lines.append("  After your yes, ticket.py place sends FYERS (%s) exactly:" % FYERS_CALL)
     for l in json.dumps(tool_input(order), indent=2).splitlines():
         lines.append("    " + l)
-    if is_bracket(order):
+    if is_bracket(order) and stop_leg(order) and auto_stop(cfg) and not paper:
+        lines.append("  Your yes covers TWO orders: this entry and, as soon as it fills, its stop-loss (an SL-M")
+        lines.append("  sell of the filled shares at %s), which ticket.py place sends by itself. The target is"
+                     % _p(stop_leg(order)["stop_price"]))
+        lines.append("  watched by trader-alerts and closed with ticket.py flatten: two open sells that do not")
+        lines.append("  cancel each other could both fill and leave you short.")
+    elif is_bracket(order) and paper:
+        lines.append("  The dashboard (or paper.py check) then sells it by itself at the stop, the target or")
+        lines.append("  flat-by. Live, the stop-loss goes to FYERS when the entry fills; no target order does.")
+    elif is_bracket(order):
         lines.append("  FYERS gets the entry only. After the entry fills,")
         lines.append("  ticket.py protect writes the stop-loss (an SL-M sell at %s) as its own ticket, with its"
                      % _p(stop_leg(order)["stop_price"]) if stop_leg(order) else
@@ -404,6 +427,7 @@ def ticket_json(order, idx, cfg, risk, state, today):
             "fingerprint": fingerprint(order), "paper": bool(cfg.get("paper", True)),
             "broker": cfg.get("broker", "fyers"), "tool": FYERS_CALL,
             "tool_input": tool_input(order), "why": order.get("why", ""),
+            "auto_stop": bool(is_bracket(order) and stop_leg(order) and auto_stop(cfg) and not cfg.get("paper", True)),
             "bracket": is_bracket(order), "stop_leg": tool_input(stop_leg(order)) if is_bracket(order) and
             stop_leg(order) else None, "max_loss": loss, "stop": stop}
 
@@ -458,7 +482,7 @@ def apply_fill(portfolio_path, cfg, symbol, side, qty, price, date):
     return pf
 
 
-def log_fill(state_path, now, today, symbol, side, qty, price, reason=None):
+def log_fill(state_path, now, today, symbol, side, qty, price, reason=None, broker_id=None):
     """A fill in the log, so trader-risk can count day trades (a buy and a sell the same day).
     reason: why an automatic exit sold ("flat", "stop", "trail"), as trader-backtest names them."""
     state = load_state(state_path)
@@ -467,6 +491,8 @@ def log_fill(state_path, now, today, symbol, side, qty, price, reason=None):
            "plain": "%s %s %s at %s" % (side.upper(), _str_num(float(qty)), symbol.upper(), _p(price))}
     if reason:
         rec["reason"] = reason
+    if broker_id:
+        rec["broker_order_id"] = str(broker_id)
     state.setdefault("orders", []).append(rec)
     write_json(state_path, state)
 
@@ -532,7 +558,7 @@ def cmd_approve(a):
     loss, stop = max_loss(order)
     rec = {"at": ist_iso(now), "date": today, "index": a.index, "fingerprint": fingerprint(order),
            "symbol": str(order.get("symbol", "")).upper(), "side": order.get("side"),
-           "qty": order.get("qty"), "kind": kind_of(order, rv), "max_loss": loss, "stop": stop,
+           "qty": order.get("qty"), "kind": kind_of(order, rv), "max_loss": loss, "stop": stop, "target": target_of(order),
            "type": str(order.get("type", "market")), "plain": plain(order), "status": "approved", "reply": a.reply,
            "paper": bool(cfg.get("paper", True)), "broker": cfg.get("broker", "fyers")}
     state.setdefault("orders", []).append(rec)
@@ -576,7 +602,7 @@ def cmd_result(a):
         raise TicketError("this is a live account (\"paper\": false): record what FYERS answered, not a paper fill")
     new = {"at": ist_iso(now), "date": today, "index": a.index, "fingerprint": fp, "symbol": rec["symbol"],
            "side": rec["side"], "plain": rec["plain"], "status": a.status}
-    for k in ("qty", "kind", "max_loss", "stop", "type"):
+    for k in ("qty", "kind", "max_loss", "stop", "target", "type"):
         if rec.get(k) is not None:
             new[k] = rec[k]
     new["product"] = str(order.get("product") or "INTRADAY").upper()   # a CNC buy is not closed at flat-by
@@ -609,7 +635,11 @@ def cmd_fill(a):
     if not re.match(r"^\d{4}-\d{2}-\d{2}$", date):
         raise TicketError("--date wants a date like 2026-10-19")
     pf = apply_fill(a.portfolio, cfg, a.symbol, a.side, a.qty, a.price, date)
-    log_fill(a.state, now, date, a.symbol, a.side, a.qty, a.price)
+    # typed in by hand for an order the app sent: tie it to that order, so the order watch
+    # (live.py) does not record the same shares again
+    bid = next((r["broker_order_id"] for r in reversed(open_orders(load_state(a.state), date))
+                if str(r.get("symbol", "")).upper() == a.symbol.upper() and r.get("side") == a.side), None)
+    log_fill(a.state, now, date, a.symbol, a.side, a.qty, a.price, broker_id=bid)
     print("Recorded %s %s %s at %s on %s in %s. Cash now %s." % (a.side, a.qty, a.symbol.upper(),
                                                                 _money(a.price), date, a.portfolio,
                                                                 _money(pf["cash"])))
@@ -658,8 +688,9 @@ def cmd_flatten(a):
     print("  2. ticket.py show, then the user's yes for this one order.")
     stop_id = open_stop_id(read_json(getattr(a, "state", None), "broker state", required=False) or {}, sym, today)
     if stop_id:
-        print("  3. The stop-loss for %s is open at FYERS (order %s): cancel it FIRST:" % (sym, stop_id))
-        print("     ticket.py cancel --broker-id %s. Otherwise both sells can fill and leave you short." % stop_id)
+        print("  3. The stop-loss for %s is open at FYERS (order %s). ticket.py place cancels it first and"
+              % (sym, stop_id))
+        print("     sends this sell only once it is gone, so both can never fill and leave you short.")
     else:
         print("  3. If a stop-loss for %s is still open at FYERS (fyers_api.py orders), cancel it FIRST with" % sym)
         print("     ticket.py cancel --broker-id ID. Otherwise both sells can fill and leave you short.")
@@ -668,8 +699,9 @@ def cmd_flatten(a):
     return 0
 
 
-PLACE = fyers_api.place_order       # tests swap these three
+PLACE = fyers_api.place_order       # tests swap these
 CANCEL = fyers_api.cancel_order
+RESIZE = fyers_api.modify_qty
 ORDERBOOK = fyers_api.orderbook
 SLEEP = __import__("time").sleep
 
@@ -683,7 +715,7 @@ def open_stop_id(state, sym, today):
         bid = r.get("broker_order_id")
         if r.get("status") == "placed" and r.get("type") == "stop" and bid:
             open_ids.append(bid)
-        elif r.get("status") in ("cancelled", "stop-filled") and bid in open_ids:
+        elif r.get("status") in ("cancelled", "stop-filled", "rejected", "expired") and bid in open_ids:
             open_ids.remove(bid)
     return open_ids[-1] if open_ids else None
 
@@ -692,6 +724,323 @@ def _record(state_path, rec):
     state = load_state(state_path)
     state.setdefault("orders", []).append(rec)
     write_json(state_path, state)
+
+
+# ---------------------------------------------------------------- what FYERS did with an order
+
+ENDED = ("cancelled", "rejected", "expired")
+NO_ANSWER = "could not reach FYERS"
+STOP_TRIES = 3
+
+
+_LOCK = threading.RLock()
+_depth = [0]
+LOCK_WAIT, LOCK_STALE = 20.0, 90.0
+
+
+def one_at_a_time(fn):
+    """The dashboard and a ticket.py in a terminal can both see the same fill: only one at a time
+    may record it or send its stop-loss, and the other then reads what the first one wrote."""
+    @functools.wraps(fn)
+    def locked(paths, *args, **kw):
+        path = str(paths["state"]) + ".lock"
+        with _LOCK:
+            if not _depth[0]:
+                os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
+                until = time.time() + LOCK_WAIT
+                while True:
+                    try:
+                        os.close(os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY))
+                        break
+                    except (FileExistsError, PermissionError):
+                        try:
+                            if time.time() - os.path.getmtime(path) > LOCK_STALE:
+                                os.remove(path)                  # left by a program that was killed
+                                continue
+                        except OSError:
+                            pass
+                        if time.time() > until:
+                            raise TicketError("another program is using the order log (%s): try again" % path)
+                        time.sleep(0.05)
+            _depth[0] += 1
+            try:
+                return fn(paths, *args, **kw)
+            finally:
+                _depth[0] -= 1
+                if not _depth[0]:
+                    try:
+                        os.remove(path)
+                    except OSError:
+                        pass
+    return locked
+
+
+def filled_so_far(state, bid):
+    """(shares, rupees) already recorded for one FYERS order."""
+    q = v = 0.0
+    for r in state.get("orders", []):
+        if r.get("status") == "filled" and str(r.get("broker_order_id") or "") == str(bid):
+            q += float(r.get("qty") or 0)
+            v += float(r.get("qty") or 0) * float(r.get("price") or 0)
+    return q, v
+
+
+def open_orders(state, today):
+    """Today's orders at FYERS whose story is not over: not fully recorded as filled, and FYERS
+    has not said they ended. A cancel we sent is not the end: shares may have filled before it."""
+    over = {str(r.get("broker_order_id")) for r in state.get("orders", []) if r.get("final")}
+    out = []
+    for r in state.get("orders", []):
+        bid = r.get("broker_order_id")
+        if r.get("status") != "placed" or not bid or rec_day(r) != today or str(bid) in over:
+            continue
+        if filled_so_far(state, bid)[0] + 1e-9 < float(r.get("qty") or 0) or not r.get("qty"):
+            out.append(r)
+    return out
+
+
+@one_at_a_time
+def settle(paths, cfg, now, today, rec, row):
+    """Record what FYERS says about one order: only the shares not recorded yet, at their own
+    price (FYERS gives the average), and how it ended. Safe to run any number of times.
+    Returns the shares newly recorded."""
+    bid = str(rec["broker_order_id"])
+    word = row.get("status_word")
+    state = load_state(paths["state"])
+    done, value = filled_so_far(state, bid)
+    total = _f(row.get("filledQty")) or 0.0
+    if not total and word == "filled":
+        total = _f(rec.get("qty")) or 0.0
+    avg = _f(row.get("tradedPrice")) or 0.0
+    is_stop = rec.get("type") == "stop"
+    new = 0.0
+    if total > done + 1e-9 and avg > 0:
+        new = round(total - done, 6)
+        price = round((avg * total - value) / new, 4) if done else avg
+        if price <= 0:
+            price = avg
+        if rec["side"] == "sell":            # sold by hand and recorded already: never below zero
+            pf = read_json(paths["portfolio"], "portfolio", required=False) or {}
+            held = sum(float(p.get("shares") or 0) for p in pf.get("positions", [])
+                       if str(p.get("ticker", "")).upper() == rec["symbol"])
+            new = min(new, held)
+        if new > 1e-9:
+            apply_fill(paths["portfolio"], cfg, rec["symbol"], rec["side"], new, price, today)
+            reason = None
+            if is_stop:
+                moved = any(r.get("status") == "stop-moved" and str(r.get("broker_order_id")) == bid
+                            for r in state.get("orders", []))
+                reason = "trail" if moved else "stop"
+            log_fill(paths["state"], now, today, rec["symbol"], rec["side"], new, price, reason=reason, broker_id=bid)
+    if is_stop and word == "filled":
+        _mark(paths["state"], rec, now, today, "stop-filled", "FYERS stop-loss %s filled: SELL %s %s at %s" % (
+            bid, _str_num(total), rec["symbol"], _p(avg)), row, price=avg)
+    elif word in ENDED:
+        _mark(paths["state"], rec, now, today, word, "FYERS reports order %s %s%s" % (
+            bid, word, (" after %s of %s filled" % (_str_num(total), _str_num(rec.get("qty")))) if total else ""), row)
+    elif word == "filled" and avg > 0 and filled_so_far(load_state(paths["state"]), bid)[0] + 1e-9 < total:
+        _mark(paths["state"], rec, now, today, "settled", "FYERS order %s: some of its shares were recorded by hand"
+              % bid, row)
+    return new
+
+
+def unanswered(state, today):
+    """Orders we sent today that FYERS never answered, and that nobody has looked up since."""
+    return [r for r in state.get("orders", []) if r.get("status") == "failed" and rec_day(r) == today
+            and NO_ANSWER in str(r.get("note") or "") and not r.get("looked_up")]
+
+
+@one_at_a_time
+def find_unanswered(paths, now, today, book):
+    """No answer is not a no: look for those orders in FYERS' order book. Found: it becomes a placed
+    order with its id. Not there 10 seconds later: it never arrived."""
+    state = load_state(paths["state"])
+    known = {str(r.get("broker_order_id")) for r in state.get("orders", []) if r.get("broker_order_id")}
+    kinds = {"market": (1, 2), "stop": (3, 4), "limit": (1,), "stop_limit": (4,)}
+    changed = []
+    for r in unanswered(state, today):
+        row = next((o for o in book if str(o.get("id")) not in known
+                    and fyers_api.plain_symbol(o.get("symbol", "")) == r["symbol"]
+                    and o.get("side") == fyers_api.SIDES[r["side"]]
+                    and (_f(o.get("qty")) or 0) == (_f(r.get("qty")) or -1)
+                    and o.get("type") in kinds.get(r.get("type"), ())
+                    and o.get("status_word") != "rejected"), None)
+        if row:
+            known.add(str(row["id"]))
+            r["looked_up"] = "found"
+            changed.append(dict({k: v for k, v in r.items() if k not in ("looked_up", "note")}, at=ist_iso(now),
+                                status="placed", broker_order_id=str(row["id"]),
+                                note="found in FYERS' order book after no answer"))
+        else:
+            sent = datetime.datetime.fromisoformat(r["at"]).astimezone(datetime.timezone.utc).replace(tzinfo=None)
+            if (now - sent).total_seconds() >= 10:
+                r["looked_up"] = "not there"
+                changed.append(None)
+    if changed:
+        state["orders"].extend(c for c in changed if c)
+        write_json(paths["state"], state)
+    return [c for c in changed if c]
+
+
+def _mark(state_path, rec, now, today, status, words, row, **more):
+    """How an order ended, once: on the line that says so already (our own cancel), else a new one."""
+    state = load_state(state_path)
+    for r in state.get("orders", []):
+        if str(r.get("broker_order_id") or "") == str(rec["broker_order_id"]) and r.get("status") == status:
+            if not r.get("final"):
+                r["final"] = True
+                write_json(state_path, state)
+            return
+    line = {"at": ist_iso(now), "date": today, "status": status, "symbol": rec["symbol"], "side": rec.get("side"),
+            "broker_order_id": rec["broker_order_id"], "plain": words, "final": True}
+    if row.get("message"):
+        line["note"] = row["message"]
+    line.update(more)
+    _record(state_path, line)
+
+
+def levels(sym, state, plan, day):
+    """(stop, target) for a position: from its own entry, so two open trades each keep theirs, even
+    after another stock is planned; trader/plan.json only for what the entry does not say."""
+    stop = target = None
+    for r in (state or {}).get("orders", []):
+        if str(r.get("symbol", "")).upper() == sym and r.get("kind") == "entry" and \
+                r.get("status") in ("placed", "paper") and rec_day(r) == day:
+            stop, target = _f(r.get("stop")) or stop, _f(r.get("target")) or target
+    if plan and str(plan.get("symbol", "")).upper() == sym and str(plan.get("date") or day) == day:
+        stop, target = stop or _f(plan.get("stop")), target or _f(plan.get("target"))
+    return stop, target
+
+
+def held_since(state, sym, day):
+    """Unix time of the first buy of the shares held now (not of an earlier trade closed that day)."""
+    held, since = 0.0, None
+    for r in (state or {}).get("orders", []):
+        if r.get("status") != "filled" or str(r.get("symbol", "")).upper() != sym or rec_day(r) != day:
+            continue
+        q = float(r.get("qty") or 0)
+        if r.get("side") == "buy":
+            if held <= 1e-9:
+                try:
+                    since = int(datetime.datetime.fromisoformat(str(r.get("at"))).timestamp())
+                except ValueError:
+                    since = None
+            held += q
+        else:
+            held = max(0.0, held - q)
+    return since
+
+
+def shares_held(paths, sym):
+    pf = read_json(paths["portfolio"], "portfolio", required=False) or {}
+    return sum(float(p.get("shares") or 0) for p in pf.get("positions", [])
+               if str(p.get("ticker", "")).upper() == sym)
+
+
+def protected(state, entry_bid):
+    """(shares, stop order id, refusals) for one entry's automatic stop-loss."""
+    qty, sid, failed = 0.0, None, 0
+    for r in state.get("orders", []):
+        if str(r.get("for_entry") or "") != str(entry_bid):
+            continue
+        if r.get("status") == "placed":
+            qty, sid = float(r.get("qty") or 0), r.get("broker_order_id")
+        elif r.get("status") == "stop-resized":
+            qty = float(r.get("qty") or 0)
+        elif r.get("status") == "failed":
+            failed += 1
+    return qty, sid, failed
+
+
+def send_stop(paths, now, today, sym, qty, stop, product="INTRADAY", for_entry=None, why=""):
+    """Put a stop-loss (SL-M sell) at FYERS. Returns (order id or None, what happened)."""
+    order = {"symbol": sym, "side": "sell", "qty": _str_num(float(qty)), "type": "stop", "stop_price": _p(stop),
+             "time_in_force": "day", "product": product}
+    base = {"date": today, "symbol": sym, "side": "sell", "type": "stop", "kind": "exit", "qty": order["qty"],
+            "stop": float(stop), "product": product, "plain": plain(order) + why}
+    if for_entry:
+        base["for_entry"] = str(for_entry)
+    try:
+        res = PLACE(fyers_api.order_payload(order))
+    except fyers_api.FyersError as e:
+        _record(paths["state"], dict(base, at=ist_iso(now), status="failed", note=str(e)))
+        return None, str(e)
+    _record(paths["state"], dict(base, at=ist_iso(now), status="placed", broker_order_id=res.get("id") or "",
+                                 note=res.get("message", "")))
+    return res.get("id") or "", "sent"
+
+
+@one_at_a_time
+def guard_entry(paths, cfg, now, today, rec):
+    """After an entry fills, wholly or partly: its stop-loss covers every filled share.
+    Returns a line to show, or None when there is nothing to do. The stop is the one on the
+    ticket you said yes to. A stop you cancelled yourself is not put back."""
+    if cfg.get("paper", True) or not auto_stop(cfg) or rec.get("kind") != "entry" or rec.get("side") != "buy" \
+            or not rec.get("stop") or str(rec.get("product") or "INTRADAY").upper() != "INTRADAY":
+        return None
+    state = load_state(paths["state"])
+    sym, bid = rec["symbol"], rec["broker_order_id"]
+    if any(str(r.get("for_entry") or "") == str(bid) for r in unanswered(state, today)):
+        return None                              # one may be there already: look first, never send two
+    want = min(filled_so_far(state, bid)[0], shares_held(paths, sym))
+    have, sid, failed = protected(state, bid)
+    if want <= have + 1e-9:
+        return None
+    if sid is None:
+        if failed >= STOP_TRIES:
+            return None
+        if open_stop_id(state, sym, today):
+            return None                          # you protected it by hand meanwhile
+        oid, said = send_stop(paths, now, today, sym, want, rec["stop"], for_entry=bid)
+        if oid is None:
+            return ("STOP-LOSS NOT IN PLACE for %s: %s. You hold %s shares with no stop at FYERS: press STOP-LOSS, "
+                    "or FLATTEN." % (sym, said, _str_num(want)))
+        return "Stop-loss sent to FYERS: SELL %s %s, trigger %s (order id %s)." % (
+            _str_num(want), sym, _p(rec["stop"]), oid or "?")
+    if open_stop_id(state, sym, today) != sid:
+        return None                              # it filled or was cancelled
+    try:
+        RESIZE(sid, int(want))
+    except fyers_api.FyersError as e:
+        return "The stop-loss for %s still covers %s of %s shares: FYERS did not change it (%s)." % (
+            sym, _str_num(have), _str_num(want), e)
+    _record(paths["state"], {"at": ist_iso(now), "date": today, "status": "stop-resized", "symbol": sym,
+                             "for_entry": str(bid), "broker_order_id": sid, "qty": _str_num(want),
+                             "plain": "stop-loss %s now covers %s shares" % (sid, _str_num(want))})
+    return "The stop-loss for %s now covers all %s filled shares." % (sym, _str_num(want))
+
+
+def clear_stop(paths, cfg, now, today, sym):
+    """Before a market sell that closes a position: take its stop-loss off FYERS, or learn that it
+    already sold. Raises TicketError when the sell must not go. Returns the stop price it had."""
+    state = load_state(paths["state"])
+    sid = open_stop_id(state, sym, today)
+    if not sid:
+        return None
+    rec = next(r for r in reversed(state["orders"]) if r.get("broker_order_id") == sid and r.get("status") == "placed")
+    refused = None
+    try:
+        CANCEL(sid)
+    except fyers_api.FyersError as e:
+        refused = e
+    try:
+        row = next((o for o in ORDERBOOK() if str(o.get("id")) == str(sid)), None)
+    except fyers_api.FyersError:
+        row = None
+    if row:
+        settle(paths, cfg, now, today, rec, row)
+    word = (row or {}).get("status_word")
+    if word == "filled":
+        raise TicketError("the stop-loss %s already sold %s; nothing more was sent" % (sid, sym))
+    if refused and word not in ENDED:
+        raise TicketError("FYERS did not cancel the stop-loss %s (%s), so this sell was not sent: both could fill "
+                          "and leave you short. Try again" % (sid, refused))
+    if not refused and word not in ENDED:
+        _record(paths["state"], {"at": ist_iso(now), "date": today, "status": "cancelled", "symbol": sym,
+                                 "broker_order_id": sid, "plain": "cancel the stop-loss %s before the sell" % sid})
+    moved = [r for r in load_state(paths["state"])["orders"]
+             if r.get("status") == "stop-moved" and r.get("broker_order_id") == sid]
+    return float(moved[-1]["price"]) if moved else _f(rec.get("stop"))
 
 
 def cmd_place(a):
@@ -717,26 +1066,42 @@ def cmd_place(a):
         raise TicketError("order %d cannot go to FYERS: %s; nothing was sent" % (a.index, e))
     base = {"date": today, "index": a.index, "fingerprint": fp, "symbol": rec["symbol"], "side": rec["side"],
             "plain": rec["plain"], "product": body["productType"]}
-    for k in ("qty", "kind", "max_loss", "stop", "type"):
+    for k in ("qty", "kind", "max_loss", "stop", "target", "type"):
         if rec.get(k) is not None:
             base[k] = rec[k]
+    paths = {"portfolio": a.portfolio, "state": a.state}
+    closing = rec["side"] == "sell" and rec.get("type") == "market"
+    old_stop = None
+    if closing:
+        old_stop = clear_stop(paths, cfg, now, today, rec["symbol"])
+        held = shares_held(paths, rec["symbol"])
+        if old_stop is not None and held + 1e-9 < body["qty"]:
+            raise TicketError("the stop-loss sold some of your %s first: %s left, and this order sells %d. Nothing was "
+                              "sent; flatten again for the rest" % (rec["symbol"], _str_num(held), body["qty"]))
     try:
         res = PLACE(body)
     except fyers_api.FyersError as e:
         _record(a.state, dict(base, at=ist_iso(now), status="failed", note=str(e)))
-        if "could not reach FYERS" in str(e):
+        if NO_ANSWER in str(e):
             # no answer is not a no: the order may have arrived before the connection dropped
             print("No answer from FYERS for order %d: %s. Recorded as failed; your yes is used up." % (a.index, e))
             print("It MAY still have reached FYERS: check fyers_api.py orders and fyers_api.py positions "
                   "before anything else. This exact order is not sent again today.")
+            if old_stop is not None:
+                print("Its stop-loss was already cancelled: until you know, treat %s as unprotected." % rec["symbol"])
         else:
             print("FYERS refused order %d: %s. Recorded as failed." % (a.index, e))
+            if old_stop is not None:             # it is certain nothing was sold: put the stop back
+                oid, said = send_stop(paths, now, today, rec["symbol"], shares_held(paths, rec["symbol"]), old_stop,
+                                      why=" (put back: the sell was refused)")
+                print("Put the stop-loss back at %s (order id %s)." % (_p(old_stop), oid) if oid is not None else
+                      "The stop-loss could NOT be put back (%s): %s has no stop at FYERS." % (said, rec["symbol"]))
         return 1
     bid = res.get("id") or ""
-    _record(a.state, dict(base, at=ist_iso(now), status="placed", broker_order_id=bid,
-                          note=res.get("message", "")))
+    placed = dict(base, at=ist_iso(now), status="placed", broker_order_id=bid, note=res.get("message", ""))
+    _record(a.state, placed)
     print("Placed order %d at FYERS: %s (order id %s)." % (a.index, plain(order), bid or "?"))
-    fill, word = None, None
+    word, total = None, 0.0
     for attempt in range(a.wait):
         try:
             book = ORDERBOOK()
@@ -745,31 +1110,34 @@ def cmd_place(a):
         row = next((o for o in book if str(o.get("id")) == bid), None)
         if row:
             word = row.get("status_word")
-            if word == "filled" and row.get("tradedPrice"):
-                fill = (row.get("filledQty") or body["qty"], row["tradedPrice"])
-                break
-            if word in ("rejected", "cancelled", "expired"):
-                _record(a.state, dict(base, at=ist_iso(now), status=word, broker_order_id=bid,
-                                      note=row.get("message", "")))
+            settle(paths, cfg, now, today, placed, row)
+            total = filled_so_far(load_state(a.state), bid)[0]
+            said = guard_entry(paths, cfg, now, today, placed)
+            if said:
+                print(said)
+            if word in ENDED:
                 print("FYERS reports the order %s: %s" % (word, row.get("message", "")))
-                return 1
-            if word == "pending" and rec.get("type") in ("stop", "limit", "stop_limit"):
-                break                      # a resting order: it is placed, not filled
+                if not total:
+                    return 1
+                break
+            if word == "filled" or (word == "pending" and rec.get("type") in ("stop", "limit", "stop_limit")):
+                break                      # done, or a resting order: it is placed, not filled
         if attempt + 1 < a.wait:
             SLEEP(1)
-    if fill:
-        apply_fill(a.portfolio, cfg, rec["symbol"], rec["side"], fill[0], fill[1], today)
-        log_fill(a.state, now, today, rec["symbol"], rec["side"], fill[0], fill[1])
-        print("Filled: %s %s %s at %s. Added to %s." % (rec["side"], _str_num(float(fill[0])), rec["symbol"],
-                                                         _p(fill[1]), a.portfolio))
-        if rec.get("kind") == "entry" and is_bracket(order):
-            print("Next, the stop-loss: ticket.py protect --symbol %s --qty %s (its own check and yes)."
-                  % (rec["symbol"], _str_num(float(fill[0]))))
-    else:
-        print("Status at FYERS: %s. When it fills, record it: ticket.py fill --symbol %s --side %s --qty Q "
-              "--price P" % (word or "not in the order book yet", rec["symbol"], rec["side"]))
-        if rec.get("kind") == "entry" and is_bracket(order):
-            print("Once it fills, put the stop-loss in: ticket.py protect --symbol %s." % rec["symbol"])
+    want = float(body["qty"])
+    if total:
+        _, value = filled_so_far(load_state(a.state), bid)
+        print("Filled: %s %s%s %s at %s. Added to %s." % (
+            rec["side"], _str_num(total), "" if total + 1e-9 >= want else " of %s" % _str_num(want), rec["symbol"],
+            _p(value / total), a.portfolio))
+    if total + 1e-9 < want and word not in ENDED:
+        print("Status at FYERS: %s, %s of %s filled. The dashboard records the rest as it fills (or run "
+              "live.py check)." % (word or "not in the order book yet", _str_num(total), _str_num(want)))
+        if rec.get("type") == "market":
+            print("FYERS turns market orders into price-protected ones: in a fast market part of it can wait.")
+    if rec.get("kind") == "entry" and is_bracket(order) and not auto_stop(cfg):
+        print("Next, the stop-loss: ticket.py protect --symbol %s --qty %s (its own check and yes)."
+              % (rec["symbol"], _str_num(total or want)))
     return 0
 
 
@@ -799,7 +1167,9 @@ def cmd_protect(a):
     sym = a.symbol.strip().upper()
     now, today = _clock(a)
     plan = read_json(a.plan, "plan", required=False) or {}
-    stop = _f(a.stop) if a.stop else (_f(plan.get("stop")) if str(plan.get("symbol", "")).upper() == sym else None)
+    known = read_json(getattr(a, "state", None), "broker state", required=False) or {}
+    stop = _f(a.stop) if a.stop else (levels(sym, known, plan, today)[0] or
+                                      (_f(plan.get("stop")) if str(plan.get("symbol", "")).upper() == sym else None))
     if not stop or stop <= 0:
         raise TicketError("no stop for %s: pass --stop P, or make the plan with trader-exit" % sym)
     if a.qty is not None:
@@ -810,6 +1180,10 @@ def cmd_protect(a):
                   if str(p.get("ticker") or p.get("symbol") or "").upper() == sym)
     if not qty or qty <= 0 or abs(qty - round(qty)) > 1e-9:
         raise TicketError("protect needs the whole shares you hold: --qty N (fyers_api.py positions)")
+    there = open_stop_id(known, sym, today)
+    if there and not cfg.get("paper", True):
+        raise TicketError("%s already has a stop-loss at FYERS (order %s). Two would both sell: cancel that one first "
+                          "(ticket.py cancel --broker-id %s)" % (sym, there, there))
     order = {"symbol": sym, "side": "sell", "qty": _str_num(qty), "type": "stop", "stop_price": _p(stop),
              "time_in_force": "day", "product": "INTRADAY",
              "why": "the stop-loss for the %s day trade: sells %s shares if the price trades at or under %s"
@@ -821,7 +1195,9 @@ def cmd_protect(a):
     write_json(a.orders, doc)
     print("Stop-loss for %s: %s." % (sym, plain(order)))
     print("Wrote it to %s. Next: check.py, ticket.py show, the user's yes, then ticket.py place." % a.orders)
-    print("An SL-M order triggers at %s and then sells at the market: in a fast drop it fills lower." % _p(stop))
+    print("An SL-M order triggers at %s and then sells near the market. FYERS puts a price limit on market orders"
+          % _p(stop))
+    print("(market price protection), so in a fast drop it can fill lower, or only partly: watch the position.")
     return 0
 
 
@@ -911,11 +1287,12 @@ def main(argv=None):
     p = sub.add_parser("protect", help="the stop-loss ticket for a filled entry (an SL-M sell)")
     p.add_argument("--symbol", required=True)
     p.add_argument("--qty", help="shares you hold, from get_positions (default: trader/portfolio.json)")
-    p.add_argument("--stop", help="the stop price (default: the plan's stop)")
+    p.add_argument("--stop", help="the stop price (default: the entry's own stop, else the plan's)")
     p.add_argument("--orders", default="trader/orders.json", help="where the ticket is written")
     p.add_argument("--portfolio", default="trader/portfolio.json")
     p.add_argument("--plan", default="trader/plan.json")
     p.add_argument("--config", default="trader/config.json")
+    p.add_argument("--state", default="trader/state/broker.json")
     clock(p)
     p = sub.add_parser("log", help="today's decisions")
     p.add_argument("--state", default="trader/state/broker.json")

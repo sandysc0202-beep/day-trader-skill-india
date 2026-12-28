@@ -21,7 +21,7 @@ argument-hint: "[ticker] [price]"
 Price Alerts watches the numbers so the user does not have to stare at a
 chart. An alert is information, never an order: when a stop alert rings,
 nothing is sold by this skill. On FYERS the stop-loss sits at the broker
-as its own SL-M order (trader-broker `protect`), but no target order sits
+as its own SL-M order (trader-broker sends it), but no target order sits
 there: the target alert is the one that tells the user it is time to
 take the gain, and the flat-by alert says when to be out.
 
@@ -112,10 +112,10 @@ itself and ignores the computer's own time zone.
    rules and rings each alert once. A check reads the latest delayed quote;
    it is not a live feed, and a price can pass a level between two checks.
 3. Tell the user what rang in one line each. A stop alert means the SL-M
-   stop-loss has probably filled: check `fyers_api.py positions` (read only) and
-   record the fill with trader-broker. A target alert means the price reached
+   stop-loss has probably filled: check `fyers_api.py positions` (read only); the
+   dashboard or trader-broker's `live.py check` records the fill. A target alert means the price reached
    the target and nothing at the broker sold it: if the user wants out, that is
-   trader-broker `flatten` (cancel the open stop-loss first), then trader-risk,
+   trader-broker `flatten` (it cancels the open stop-loss first), then trader-risk,
    then the user's yes. "Flat by close" means the same for anything still
    open. FYERS also squares off INTRADAY positions itself from 3:05 PM (stocks
    with F&O contracts; 3:20 PM for the rest), with a charge. Never act for them.

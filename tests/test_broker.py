@@ -175,7 +175,8 @@ class Flow(unittest.TestCase):
         self.assertIn("READY: trader-risk PASS", text)
         self.assertIn("After your yes, ticket.py place sends FYERS (POST /api/v3/orders/sync) exactly:", text)
         self.assertIn('"productType": "INTRADAY"', text)
-        self.assertIn("ticket.py protect writes the stop-loss (an SL-M sell at 358.32)", text)
+        self.assertIn("Your yes covers TWO orders", text)
+        self.assertIn("sell of the filled shares at 358.32", text)
         self.assertIn("could both fill and leave you short", text)
         self.assertNotIn('"plan"', text)
         self.assertNotIn('"why"', text)
@@ -388,12 +389,17 @@ class LivePlace(unittest.TestCase):
     def setUp(self):
         Flow.setUp(self)
         Flow.live(self)
+        with open(self.cfg) as fh:                # the older flow, stop-loss as its own ticket: test_live.py
+            c = json.load(fh)                     # has the automatic one
+        c["auto_stop_loss"] = False
+        with open(self.cfg, "w") as fh:
+            json.dump(c, fh)
         self.sent, self.cancelled = [], []
         self.book = []
 
         def place(body):
             self.sent.append(body)
-            return {"id": "26101900012345", "message": "Order submitted successfully"}
+            return {"id": "2610190001234%d" % (4 + len(self.sent)), "message": "Order submitted successfully"}
 
         ticket.PLACE = place
         ticket.CANCEL = lambda oid: self.cancelled.append(oid) or {"id": oid, "message": "cancelled"}
@@ -429,7 +435,7 @@ class LivePlace(unittest.TestCase):
         self.assertEqual(code, 0, text)
         self.assertEqual(self.sent, [TSLA_CALL])
         self.assertIn("order id 26101900012345", text)
-        self.assertIn("ticket.py protect --symbol TSLA --qty 8", text)
+        self.assertIn("ticket.py protect --symbol TSLA --qty 8", text)      # auto_stop_loss is off here
         self.assertEqual([r["status"] for r in self.state_doc()["orders"]], ["approved", "placed", "filled"])
         with open(self.pf) as fh:
             self.assertEqual(json.load(fh)["cash"], 2086.4)
@@ -459,7 +465,7 @@ class LivePlace(unittest.TestCase):
              "--config", self.cfg, "--now", "2026-10-19 10:02"])
         self.run_risk(now="2026-10-19 10:02")
         run(self.args("approve", "--index", "1", "--reply", "yes", now="2026-10-19 10:02"))
-        self.book = [{"id": "26101900012345", "status": 6, "status_word": "pending"}]
+        self.book = [{"id": "26101900012346", "status": 6, "status_word": "pending"}]
         code, text, _ = run(self.args("place", "--index", "1", "--portfolio", self.pf, now="2026-10-19 10:02"))
         self.assertEqual(code, 0, text)
         self.assertEqual(self.sent[-1], TSLA_STOP_CALL)
@@ -467,10 +473,10 @@ class LivePlace(unittest.TestCase):
         code, text, _ = run(["flatten", "--symbol", "TSLA", "--orders", self.orders, "--portfolio", self.pf,
                              "--plan", PLAN_PATH, "--config", self.cfg, "--state", self.state,
                              "--now", "2026-10-19 14:59"])
-        self.assertIn("is open at FYERS (order 26101900012345)", text)
-        code, text, _ = run(["cancel", "--broker-id", "26101900012345", "--config", self.cfg, "--state", self.state,
+        self.assertIn("is open at FYERS (order 26101900012346)", text)
+        code, text, _ = run(["cancel", "--broker-id", "26101900012346", "--config", self.cfg, "--state", self.state,
                              "--now", "2026-10-19 14:59"])
-        self.assertEqual((code, self.cancelled), (0, ["26101900012345"]))
+        self.assertEqual((code, self.cancelled), (0, ["26101900012346"]))
         self.assertIsNone(ticket.open_stop_id(self.state_doc(), "TSLA", TODAY))
 
 

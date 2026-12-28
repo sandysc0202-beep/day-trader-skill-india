@@ -213,6 +213,27 @@ class DayTradeChecks(unittest.TestCase):
         yesterday = {"orders": [placed(s, day="2026-10-16") for s in ("AAPL", "AMD", "NVDA")]}
         self.assertEqual(verdicts(check.check([tsla()], cfg(), state=yesterday, now=at(NOW))), ["PASS"])
 
+    def test_a_loss_bigger_than_planned_counts_at_what_it_was(self):
+        def fill(side, price, sym="AAPL"):
+            return {"date": TODAY, "at": TODAY + "T10:00:00+05:30", "status": "filled", "symbol": sym, "side": side,
+                    "qty": "8", "price": price}
+        st = {"orders": [placed("AAPL"), fill("buy", 300.0), fill("sell", 285.0)]}        # planned 46.88, lost 120
+        res = check.check([tsla()], cfg(), state=st, now=at(NOW))
+        lost = check.lost_today(st, TODAY)["AAPL"]
+        self.assertEqual(lost, round(120 + check.charges([2400], [2280]), 2))
+        self.assertEqual(res["today"]["loss_at_risk"], lost)
+        self.assertIn("daily loss: ₹%s already at risk today" % lost, reasons(res))      # over ₹150 with this one
+        st["orders"][-1]["price"] = 299.0                                                # a small loss: the plan counts
+        res = check.check([tsla()], cfg(), state=st, now=at(NOW))
+        self.assertEqual(res["today"]["loss_at_risk"], 46.88)
+        st["orders"][-1]["price"] = 330.0                                                # a win never frees any room
+        self.assertEqual(check.check([tsla()], cfg(), state=st, now=at(NOW))["today"]["loss_at_risk"], 46.88)
+
+    def test_charges_are_the_backtests(self):
+        bt = load("trader-backtest", "backtest")
+        for buy, sell, prime in ((3000, 2900, False), (90000, 88000, False), (90000, 88000, True)):
+            self.assertAlmostEqual(check.charges([buy], [sell], prime), bt.charges(buy, sell, prime)["total"], delta=0.02)
+
     def test_exits_and_declines_do_not_count_as_trades(self):
         st = {"orders": [placed("AAPL"), placed("AAPL", side="sell", kind="exit", max_loss=None),
                          placed("AMD", status="declined"), placed("NVDA", status="failed")]}

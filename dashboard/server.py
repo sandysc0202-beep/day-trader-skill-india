@@ -14,7 +14,9 @@ and alerts run as they do from the command line, in your working folder, and
 the dashboard shows their JSON. Orders keep the pack's gates: trader-risk PASS
 for that exact order, your typed "yes" (recorded word for word), then a second
 confirm before ticket.py place sends it to FYERS. In paper mode (the default)
-nothing goes to FYERS: the "fill" is the latest price.
+nothing goes to FYERS: the "fill" is the latest price, and the app sells at the
+stop, the target or flat-by. Live, a filled entry's stop-loss is sent by itself
+under the same yes; the ticket says so.
 
 Demo mode replays Monday 2026-10-19 from tests/fixtures (real 5-minute charts
 of 234 US stocks, moved onto the NSE clock), with a clock you can play, pause
@@ -88,6 +90,9 @@ alerts_mod = load_module("trader-alerts", "alerts")
 sys.path.insert(0, os.path.join(ROOT, "trader-broker"))
 import trail as trail_mod  # noqa: E402  (trader-broker/trail.py: the trailing stop)
 import flat as flat_mod    # noqa: E402  (trader-broker/flat.py: paper trades closed at flat-by)
+import paper as paper_mod  # noqa: E402  (trader-broker/paper.py: paper stops and targets)
+import live as live_mod    # noqa: E402  (trader-broker/live.py: what FYERS did with live orders)
+import ticket as ticket_mod  # noqa: E402  (trader-broker/ticket.py: the tickets and the fill log)
 import fyers_api as fyers  # noqa: E402  (the one copy the scanner, the tickets and the stops also use)
 scan_mod = load_module("trader-scanner", "scan")
 bt_mod = load_module("trader-backtest", "backtest")     # its FYERS charge rates, for paper and live P&L
@@ -123,9 +128,9 @@ class ToolError(Exception):
 # ---------------------------------------------------------------- charges on a closed trade
 
 def order_brokerage(value, prime):
-    """FYERS' intraday brokerage on one order: Rs 20 or 0.03%, whichever is less (Rs 15 flat on Prime)."""
+    """FYERS' intraday brokerage on one order: Rs 20 or 0.03%, whichever is less (on Prime, Rs 15 or 0.03%)."""
     c = bt_mod.CHARGES
-    return c["brokerage_prime"] if prime else min(c["brokerage_cap"], c["brokerage_pct"] * value)
+    return min(c["brokerage_prime"] if prime else c["brokerage_cap"], c["brokerage_pct"] * value)
 
 
 def trade_charges(buy_value, sell_value, buy_brokerage, sell_brokerage):
@@ -342,7 +347,36 @@ class App:
                 cfg, self.clock.utc(),
                 bars_for=lambda s: [b for b in self.chart(s)["bars"]],
                 price_for=lambda s: self.chart(s)["price"],
-                log=lambda m: self.trail_log.append(m) or self.trail_log.__delitem__(slice(0, -50)))
+                log=self._say)
+
+    def _say(self, m):
+        self.trail_log.append(m)
+        del self.trail_log[:-50]
+
+    def _day_bars(self, sym, day):
+        """A stock's 5-minute candles for today, or for an earlier day a trade was left open on."""
+        today = self.clock.ist().date()
+        if day == today or self.demo:
+            return self.chart(sym)["bars"]
+        return self.chart(sym, rng="5d" if (today - day).days <= 4 else "1mo")["bars"]
+
+    def paper_once(self):
+        """Paper trades at their stop or target are sold (trader-broker/paper.py), by the backtest's rules."""
+        cfg = self.config()
+        if not cfg.get("paper", True):
+            return []
+        with self.book_lock:
+            return paper_mod.check(cfg, self.clock.utc(), self._day_bars,
+                                   price_for=lambda s: self.chart(s)["price"], log=self._say)
+
+    def live_once(self):
+        """What FYERS did with today's live orders (trader-broker/live.py): late and part fills are
+        recorded, a filled entry gets its stop-loss, and an unprotected position is flagged."""
+        cfg = self.config()
+        if cfg.get("paper", True) or self.demo or not fyers.load_token():
+            return {}
+        with self.book_lock:
+            return live_mod.check(cfg, self.clock.utc(), price_for=lambda s: self.chart(s)["price"], log=self._say)
 
     def flat_once(self):
         """Paper trades still open at flat-by (today's, or left open from an earlier day) are sold at
@@ -350,20 +384,14 @@ class App:
         cfg = self.config()
         if not cfg.get("paper", True):
             return []
-        today = self.clock.ist().date()
-
-        def bars_for(sym, day):
-            if day == today or self.demo:
-                return self.chart(sym)["bars"]
-            return self.chart(sym, rng="5d" if (today - day).days <= 4 else "1mo")["bars"]
         with self.book_lock:
-            return flat_mod.check(
-                cfg, self.clock.utc(), bars_for, price_for=lambda s: self.chart(s)["price"],
-                log=lambda m: self.trail_log.append(m) or self.trail_log.__delitem__(slice(0, -50)))
+            return flat_mod.check(cfg, self.clock.utc(), self._day_bars,
+                                  price_for=lambda s: self.chart(s)["price"], log=self._say)
 
     def _trail_loop(self):
         while True:
-            for step, name in ((self.flat_once, "flat"), (self.trail_once, "trail")):
+            for step, name in ((self.live_once, "live"), (self.paper_once, "paper"), (self.flat_once, "flat"),
+                               (self.trail_once, "trail")):
                 try:
                     step()
                 except Exception as e:               # never stop the loop: say it and try again
@@ -939,6 +967,8 @@ class App:
                 syms.append(p.get("ticker"))
         q = self.quotes(syms) if syms else {}
         trails = trail_mod.load()
+        live = not cfg.get("paper", True)
+        notes = (read_json(live_mod.NOTES, {}) or {}) if live else {}
         prime = fyers.plan_name() == "prime"
         unreal, open_net, open_charges = 0.0, 0.0, 0.0
         for p in positions:
@@ -955,8 +985,13 @@ class App:
                 p["pnl_net"] = round(p["pnl"] - p["charges_est"], 2)
                 open_net += p["pnl_net"]
                 open_charges += p["charges_est"]
-            if str(plan.get("symbol", "")).upper() == p["symbol"]:
-                p["stop"], p["target"], p["flat_by"] = plan.get("stop"), plan.get("target"), plan.get("flat_by")
+            pos = next(x for x in pf["positions"] if x.get("ticker") == p["symbol"])
+            sym, opened = str(p["symbol"]).upper(), flat_mod.opened_day(pos, self.clock.ist().date()).isoformat()
+            if flat_mod.product_of(state, sym) != "CNC":
+                p["stop"], p["target"] = ticket_mod.levels(sym, state, plan, opened)
+            if live:
+                p["stop_order"] = ticket_mod.open_stop_id(state, sym, today)
+                p["warnings"] = notes.get(sym, [])
             tr = trails.get(p["symbol"])
             if tr and not tr.get("exited") and trail_mod.enabled(cfg):
                 p["trail"] = {"stop": tr["stop"], "initial": tr["initial_stop"], "breakeven": tr["breakeven"],
@@ -1015,6 +1050,14 @@ class App:
         lots = collections.defaultdict(list)
         risk_by = {}
         trades = []
+        whole = collections.defaultdict(float)       # an order that filled in parts pays one brokerage
+        for r in state.get("orders", []):
+            if r.get("status") == "filled" and r.get("broker_order_id"):
+                whole[r["broker_order_id"]] += float(r.get("qty") or 0) * float(r.get("price") or 0)
+
+        def brokerage(r, value):
+            total = whole.get(r.get("broker_order_id")) or value
+            return order_brokerage(total, prime) * value / total if total else 0.0
         for r in state.get("orders", []):
             if r.get("status") in ("placed", "paper") and r.get("kind") == "entry" and r.get("max_loss"):
                 risk_by[(r.get("symbol"), str(r.get("date")))] = float(r["max_loss"])
@@ -1025,7 +1068,7 @@ class App:
             day = str(r.get("date") or str(r.get("at", ""))[:10])
             if r.get("side") == "buy":
                 # [shares left, price, day, time, shares bought, the buy order's brokerage]
-                lots[sym].append([qty, price, day, r.get("at"), qty, order_brokerage(qty * price, prime)])
+                lots[sym].append([qty, price, day, r.get("at"), qty, brokerage(r, qty * price)])
                 continue
             left, pnl, cost, buy_brok = qty, 0.0, 0.0, 0.0
             opened = None
@@ -1046,7 +1089,7 @@ class App:
                 ch = None
                 if opened[2] == day:                       # bought and sold the same day: intraday
                     ch = trade_charges(cost, closed * price, buy_brok,
-                                       order_brokerage(qty * price, prime) * closed / qty if qty else 0.0)
+                                       brokerage(r, qty * price) * closed / qty if qty else 0.0)
                 net = pnl - (ch["total"] if ch else 0.0)
                 trades.append({"symbol": sym, "date": day, "qty": qty, "entry": round(cost / max(qty, 1e-9), 2),
                                "exit": price, "pnl": round(net, 2), "gross": round(pnl, 2),

@@ -64,7 +64,7 @@ CENT = Decimal("0.01")
 EPOCH = datetime.datetime(1970, 1, 1)
 NOTE = "A stop is a plan, not a guarantee: a gap or a fast market can fill past it."
 
-NSE_HOLIDAYS = {  # equity segment, weekdays only; from NSE's 2026 holiday circular
+NSE_HOLIDAYS = {  # equity segment, weekdays only; from NSE's holiday circulars
     "2026-01-15": "Municipal Corporation elections (Maharashtra)",
     "2026-01-26": "Republic Day",
     "2026-03-03": "Holi",
@@ -81,9 +81,20 @@ NSE_HOLIDAYS = {  # equity segment, weekdays only; from NSE's 2026 holiday circu
     "2026-11-10": "Diwali Balipratipada",
     "2026-11-24": "Prakash Gurpurb Sri Guru Nanak Dev",
     "2026-12-25": "Christmas",
+    # 2027: NSE circular NSE/CMTR/78111, 22 December 2026
+    "2027-01-26": "Republic Day",
+    "2027-03-10": "Id-Ul-Fitr (Ramadan Eid)",
+    "2027-03-22": "Holi",
+    "2027-03-26": "Good Friday",
+    "2027-04-14": "Dr. Baba Saheb Ambedkar Jayanti",
+    "2027-04-15": "Shri Ram Navami",
+    "2027-04-19": "Shri Mahavir Jayanti",
+    "2027-05-17": "Bakri Id",
+    "2027-06-16": "Muharram",
+    "2027-10-29": "Diwali Laxmi Pujan",
 }
 NSE_EARLY_CLOSE = {}  # NSE has no scheduled half days. Muhurat trading (an evening hour on Diwali) is not covered.
-CALENDAR_YEARS = (2026,)  # NSE publishes the next year's list in December: add it here then
+CALENDAR_YEARS = (2026, 2027)  # NSE publishes the next year's list in December: add it here then
 OPEN = datetime.time(9, 15)
 CLOSE = datetime.time(15, 30)
 EARLY = datetime.time(13, 0)

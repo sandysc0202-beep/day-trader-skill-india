@@ -28,7 +28,7 @@ an order on its own. Paper trading is the default.
 | | US original | this India edition |
 | --- | --- | --- |
 | Session | 9:30 to 4:00 New York time, daylight saving | 9:15 to 3:30 IST (UTC+5:30 all year) |
-| Holidays | NYSE 2026 and 2027, half days | NSE 2026 equity holidays, no half days (add 2027 when NSE publishes it in December) |
+| Holidays | NYSE 2026 and 2027, half days | NSE 2026 and 2027 equity holidays, no half days (Muhurat trading on 2027-10-29 is not traded) |
 | Stock list | Nasdaq Trader symbol directories | NSE's `EQUITY_L.csv`, series EQ only (BE/BZ trade-for-trade are out), or `--list nifty500` |
 | Symbols | `TSLA`, `BRK.B` | `RELIANCE`, `M&M`, `BAJAJ-AUTO` (Yahoo gets `.NS`) |
 | Money | dollars | rupees (₹), `_inr` config keys, crore in the analyst |
@@ -36,7 +36,7 @@ an order on its own. Paper trading is the default.
 | Filings | SEC EDGAR 8-Ks, XBRL facts | NSE announcements and results feeds; Yahoo fundamentals for `.NS` |
 | Broker | Alpaca (paper account), IBKR | FYERS API v3 (`ticket.py place` after your yes). FYERS has no paper account, so paper mode records pretend fills |
 | Data | Yahoo | FYERS' official bars and quotes after the morning login (free); Yahoo without it |
-| Bracket | one bracket order at the broker | entry first, then the stop-loss (SL-M) as its own ticket; the target is watched by alerts |
+| Bracket | one bracket order at the broker | entry first, then the stop-loss (SL-M) by itself as soon as the entry fills, under the same yes; the target is watched by alerts |
 | Flat by | 3:55 PM | 3:00 PM, last entry 2:45 PM (FYERS squares off INTRADAY from 3:05 PM for F&O stocks, 3:20 PM for the rest) |
 | Pelosi tracker | Congress's trade filings | removed (no Indian equivalent) |
 
@@ -127,7 +127,8 @@ what the last one wrote:
 
 ```
 scanner -> news -> entry -> exit -> timemachine -> budget -> risk -> broker   (one trade)
-broker protect: the stop-loss after the entry fills                         (right after)
+broker: the stop-loss goes in by itself when the entry fills                (live)
+paper: sold by itself at the stop, the target or 3:00 PM                    (while it is open)
 alerts: stop, target, flat by 3:00 PM                                         (while it is open)
 news / analyst                                                                (on a schedule)
 ```
@@ -157,8 +158,9 @@ A day, step by step:
 8. **`/trader-broker`** shows you the ticket in plain words. You type yes for
    that exact order. In paper mode Claude records a pretend fill; live,
    Claude runs `ticket.py place` and Claude's own "Allow once / Deny" card
-   asks you one more time. Then `protect` puts the stop-loss in, as its own
-   ticket with its own yes.
+   asks you one more time. When the entry fills, its stop-loss goes to FYERS
+   by itself: the ticket says so, and your yes covers both. Set
+   `"auto_stop_loss": false` to do it yourself with `protect`.
 9. **`/trader-alerts`** rings on the stop, the target and at 3:00 PM to
    flatten whatever is still open.
 
@@ -208,7 +210,9 @@ python3 trader-budget/size.py --write                                  # -> trad
 python3 trader-risk/check.py                                           # PASS / BLOCK per order
 python3 trader-broker/ticket.py show                                   # the tickets, READY or not
 python3 trader-broker/ticket.py place --index 1                        # live: send the approved order to FYERS
-python3 trader-broker/ticket.py protect --symbol RELIANCE              # the stop-loss ticket
+python3 trader-broker/ticket.py protect --symbol RELIANCE              # a stop-loss ticket, if there is none
+python3 trader-broker/live.py check                                    # live: late fills, missing stop-losses
+python3 trader-broker/paper.py check                                   # paper: sell what hit its stop or target
 python3 trader-broker/fyers_api.py login                               # each morning: today's FYERS token
 python3 trader-alerts/alerts.py add --from-plan                        # stop, target, flat by close
 python3 trader-alerts/alerts.py check                                  # rings what hit, once
@@ -256,11 +260,19 @@ are pretend, at the latest price. Your FYERS login happens on FYERS' own
 page; the app secret lives in an environment variable or `trader/fyers.secret`
 on your computer, never in the chat.
 
-**The entry goes alone.** The stop-loss (an SL-M sell) follows as its own
-ticket once the entry fills, and the target is watched by `/trader-alerts`,
-not placed. Before a flatten, `ticket.py cancel` takes the open stop out
-first: two open sells for the same shares could both fill and leave you
-short.
+**The entry goes alone.** Its stop-loss (an SL-M sell of the filled shares)
+follows by itself once the entry fills: that is the one order sent without a
+yes of its own, and the entry's ticket says so before you answer. The target
+is watched by `/trader-alerts`, not placed. A flatten cancels the open
+stop-loss first and is not sent if FYERS will not cancel it: two open sells
+for the same shares could both fill and leave you short.
+
+**Market orders are price-protected.** Since April 2026 FYERS turns market
+orders from the API into orders with a price limit. In a fast market a sell,
+the stop-loss included, can fill in part or wait. The dashboard warns you
+when that happens; it cannot sell faster than the market does. The live side
+has only been tested against a fake FYERS: watch your first live trade, one
+share, in the FYERS app as well.
 
 **The Time Machine is a simulation, not a prediction.** It is built from the
 stock's own last 60 days of 5-minute bars. The future can do things those 60

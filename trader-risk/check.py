@@ -49,7 +49,9 @@ What blocks an entry (on top):
                 cannot understate the risk
   reward:risk   (target - entry) / (entry - stop) under min_reward_risk
   daily loss    the max losses at the stops of today's entries plus this one
-                over max_daily_loss_inr (win or lose, each counts in full)
+                over max_daily_loss_inr (win or lose, each counts in full; a
+                closed trade that lost more than its max loss, with charges and
+                slippage, counts at what it really lost)
   trades        max_trades_per_day entries already placed today
   window        before no_entries_before or after no_entries_after (IST
                 time), or the market is closed (weekend, NSE holiday, outside
@@ -101,7 +103,7 @@ FRESH_MINUTES = 15
 REF_WORDS = {"plan": "the plan's entry", "price": "the latest price", "limit": "the limit price",
              "stop price": "the stop price", "stale price": "an old price"}
 
-NSE_HOLIDAYS = {  # equity segment, weekdays only; from NSE's 2026 holiday circular
+NSE_HOLIDAYS = {  # equity segment, weekdays only; from NSE's holiday circulars
     "2026-01-15": "Municipal Corporation elections (Maharashtra)",
     "2026-01-26": "Republic Day",
     "2026-03-03": "Holi",
@@ -118,9 +120,20 @@ NSE_HOLIDAYS = {  # equity segment, weekdays only; from NSE's 2026 holiday circu
     "2026-11-10": "Diwali Balipratipada",
     "2026-11-24": "Prakash Gurpurb Sri Guru Nanak Dev",
     "2026-12-25": "Christmas",
+    # 2027: NSE circular NSE/CMTR/78111, 22 December 2026
+    "2027-01-26": "Republic Day",
+    "2027-03-10": "Id-Ul-Fitr (Ramadan Eid)",
+    "2027-03-22": "Holi",
+    "2027-03-26": "Good Friday",
+    "2027-04-14": "Dr. Baba Saheb Ambedkar Jayanti",
+    "2027-04-15": "Shri Ram Navami",
+    "2027-04-19": "Shri Mahavir Jayanti",
+    "2027-05-17": "Bakri Id",
+    "2027-06-16": "Muharram",
+    "2027-10-29": "Diwali Laxmi Pujan",
 }
 NSE_EARLY_CLOSE = {}  # NSE has no scheduled half days. Muhurat trading (an evening hour on Diwali) is not covered.
-CALENDAR_YEARS = (2026,)  # NSE publishes the next year's list in December: add it here then
+CALENDAR_YEARS = (2026, 2027)  # NSE publishes the next year's list in December: add it here then
 OPEN = datetime.time(9, 15)
 CLOSE = datetime.time(15, 30)
 EARLY = datetime.time(13, 0)
@@ -354,6 +367,46 @@ def placed_today(state, today):
     return out
 
 
+# FYERS intraday charges, the same rates as trader-backtest (a test keeps them equal)
+CHARGES = {"brokerage_pct": 0.0003, "brokerage_cap": 20.0, "brokerage_prime": 15.0, "stt_sell": 0.00025,
+           "exchange": 0.000030699, "sebi": 10.0 / 1e7, "ipft": 0.01 / 1e7, "stamp_buy": 0.00003, "gst": 0.18}
+
+
+def charges(buys, sells, prime=False):
+    """Rupees of charges on today's orders in one stock: lists of order values."""
+    k = CHARGES
+    cap = k["brokerage_prime"] if prime else k["brokerage_cap"]
+    brokerage = sum(min(cap, k["brokerage_pct"] * v) for v in list(buys) + list(sells))
+    turnover = sum(buys) + sum(sells)
+    fees = (k["exchange"] + k["sebi"] + k["ipft"]) * turnover
+    return brokerage + fees + k["stt_sell"] * sum(sells) + k["stamp_buy"] * sum(buys) + k["gst"] * (brokerage + fees)
+
+
+def lost_today(state, today, prime=False):
+    """{SYMBOL: rupees lost after charges} for stocks bought and sold today that lost money."""
+    book = {}
+    for r in (state or {}).get("orders", []):
+        q, px = _f(r.get("qty")), _f(r.get("price"))
+        if r.get("status") != "filled" or rec_day(r) != today or not q or not px:
+            continue
+        # parts of one FYERS order pay one brokerage
+        key = r.get("broker_order_id") or id(r)
+        side = book.setdefault(str(r.get("symbol", "")).upper(), {"buy": {}, "sell": {}})[r.get("side")]
+        have = side.get(key, (0.0, 0.0))
+        side[key] = (have[0] + q, have[1] + q * px)
+    out = {}
+    for sym, s in book.items():
+        bought, sold = sum(q for q, _ in s["buy"].values()), sum(q for q, _ in s["sell"].values())
+        if not bought or not sold:
+            continue
+        buys, sells = [v for _, v in s["buy"].values()], [v for _, v in s["sell"].values()]
+        part = min(1.0, sold / bought)                       # part still open: only the sold part has a result
+        net = sum(sells) - sum(buys) * part - charges([b * part for b in buys], sells, prime)
+        if net < 0:
+            out[sym] = round(-net, 2)
+    return out
+
+
 def day_trades(state, today):
     """Day trades in the last 5 business days: a (day, symbol) with both a buy
     and a sell placed or filled that day. An entry placed today counts too: it
@@ -394,13 +447,22 @@ def check(orders, cfg, portfolio=None, prices=None, state=None, today=None, now=
     count_today = len(done_today)
     entries_today = [r for r in done_today if rec_is_entry(r)]
     loss_today = 0.0
+    lost = lost_today(state, today, str(c.get("fyers_plan") or "").lower() == "prime")
+    planned = {}
     for r in entries_today:
         ml = _f(r.get("max_loss"))
         if ml is None:
             top_warn.append("an entry placed today (%s %s) has no max loss in the log; not counted in "
                             "the daily loss" % (r.get("side"), r.get("symbol")))
         else:
-            loss_today += ml
+            s_ = str(r.get("symbol", "")).upper()
+            planned[s_] = planned.get(s_, 0.0) + ml
+    for s_, ml in planned.items():
+        loss_today += max(ml, lost.get(s_, 0.0))
+        if lost.get(s_, 0.0) > ml + CENT:
+            top_warn.append("%s lost %s today after charges, more than its %s max loss: the daily loss counts what "
+                            "it really lost" % (s_, money(lost[s_]), money(ml)))
+    loss_today = round(loss_today, 2)
     placed_keys = {(str(r.get("symbol", "")).upper(), r.get("side")) for r in done_today}
     win_reasons, win_warns = window_check(now_ist, c)
     pdt_n, pdt_list = day_trades(state, today) if c.get("pdt_guard") else (0, [])

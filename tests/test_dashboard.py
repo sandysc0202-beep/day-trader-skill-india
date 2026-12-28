@@ -473,11 +473,19 @@ class Charges(unittest.TestCase):
         self.assertLess(t["pnl"], 0)
 
     def test_a_buy_closed_by_two_sells_pays_its_brokerage_once(self):
-        st = self.fills(("buy", 100, 800.0, "2026-11-10"), ("sell", 40, 805.0, "2026-11-10"),
-                        ("sell", 60, 810.0, "2026-11-10"))
+        st = self.fills(("buy", 1000, 800.0, "2026-11-10"), ("sell", 400, 805.0, "2026-11-10"),
+                        ("sell", 600, 810.0, "2026-11-10"))
         a, b = srv.App.journal(None, st, True)                               # Prime: 15 an order
         self.assertEqual(round(a["charge_parts"]["brokerage"] + b["charge_parts"]["brokerage"], 2), 45.0)
         self.assertEqual(a["charge_parts"]["brokerage"], 21.0)               # 40% of the buy's 15, plus its own 15
+
+    def test_an_order_filled_in_parts_pays_one_brokerage(self):
+        st = self.fills(("buy", 600, 800.0, "2026-11-10"), ("buy", 400, 800.0, "2026-11-10"),
+                        ("sell", 1000, 805.0, "2026-11-10"))
+        for r in st["orders"][1:3]:
+            r["broker_order_id"] = "B1"
+        t = srv.App.journal(None, st)
+        self.assertEqual(sum(x["charge_parts"]["brokerage"] for x in t), 40.0)
 
     def test_a_trade_held_overnight_is_not_given_intraday_charges(self):
         st = self.fills(("buy", 10, 800.0, "2026-11-10"), ("sell", 10, 820.0, "2026-11-11"))

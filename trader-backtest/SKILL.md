@@ -35,7 +35,7 @@ python3 "${CLAUDE_SKILL_DIR}/backtest.py" show
 
 | file | what |
 | --- | --- |
-| `trader/config.json` | budget, max loss a trade, the day limits, entry window, flat-by, `fyers_plan` (Prime brokerage is ₹15 an order) |
+| `trader/config.json` | budget, max loss a trade, the day limits, entry window, flat-by, `fyers_plan` (Prime brokerage is ₹15 or 0.03% an order, whichever is less) |
 | FYERS 5-minute history | through `trader-broker/fyers_api.py`, after the morning FYERS login; 100 days a request |
 | `trader/backtest-cache/` | the bars already fetched, so the next run asks FYERS only for new days |
 | `trader/backtest.json` | the full result: parameters, summary, every trade |

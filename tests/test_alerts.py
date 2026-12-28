@@ -22,6 +22,9 @@ UA = "Mozilla/5.0 (compatible; day-trader-skill/2.0; +https://github.com/Jakesch
 NSE_2026 = ["2026-01-15", "2026-01-26", "2026-03-03", "2026-03-26", "2026-03-31", "2026-04-03", "2026-04-14",
             "2026-05-01", "2026-05-28", "2026-06-26", "2026-09-14", "2026-10-02", "2026-10-20", "2026-11-10",
             "2026-11-24", "2026-12-25"]
+# and 2027's, from circular NSE/CMTR/78111
+NSE_2027 = ["2027-01-26", "2027-03-10", "2027-03-22", "2027-03-26", "2027-04-14", "2027-04-15", "2027-04-19",
+            "2027-05-17", "2027-06-16", "2027-10-29"]
 
 
 def ny(text):
@@ -42,10 +45,18 @@ def plan_rules():
 
 class Calendar(unittest.TestCase):
     def test_holidays_match_the_published_list(self):
-        self.assertEqual(sorted(alerts.NSE_HOLIDAYS), NSE_2026)
+        self.assertEqual(sorted(alerts.NSE_HOLIDAYS), NSE_2026 + NSE_2027)
         self.assertEqual(alerts.NSE_EARLY_CLOSE, {})                      # NSE has no scheduled half days
         for d in alerts.NSE_HOLIDAYS:
             self.assertLess(datetime.date.fromisoformat(d).weekday(), 5, d)
+
+    def test_every_tool_has_the_same_calendar(self):
+        # each skill can be installed alone, so the list is copied: the copies must not drift
+        for folder, name in (("trader-scanner", "scan"), ("trader-entry", "entry"), ("trader-exit", "exit"),
+                             ("trader-risk", "check")):
+            m = load(folder, name)
+            self.assertEqual(sorted(m.NSE_HOLIDAYS), sorted(alerts.NSE_HOLIDAYS), name)
+            self.assertEqual(m.CALENDAR_YEARS, alerts.CALENDAR_YEARS, name)
 
     def test_one_offset_all_year(self):
         # IST is UTC+5:30 in March, October and December alike
@@ -82,7 +93,10 @@ class Calendar(unittest.TestCase):
         self.assertEqual(xmas["next_open"], "2026-12-28 09:15")
         self.assertTrue(alerts.market_status(ny("2026-12-31T09:45"))["open"])
         self.assertEqual(alerts.market_status(ny("2026-10-17T09:45"))["reason"], "weekend")
-        self.assertFalse(alerts.market_status(ny("2027-03-01T09:45"))["calendar_known"])
+        republic = alerts.market_status(ny("2027-01-26T10:00"))
+        self.assertEqual((republic["open"], republic["next_open"]), (False, "2027-01-27 09:15"))
+        self.assertTrue(alerts.market_status(ny("2027-03-01T09:45"))["calendar_known"])
+        self.assertFalse(alerts.market_status(ny("2028-03-01T09:45"))["calendar_known"])
 
 
 class Quotes(unittest.TestCase):

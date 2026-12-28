@@ -12,13 +12,13 @@ trades only:
      The candle in which 1R was reached does not count; trailing starts with
      the next one.
   3. The stop only ever moves up, never down.
-  4. The target stays as it is.
+  4. The target stays as it is (paper: paper.py sells there; live: you do).
 
 What happens when the stop moves or is hit:
 
   paper  nothing goes to FYERS. When the price is at or under the stop, the
          exit is recorded as a paper sell at the stop price (ticket.py fill).
-  live   the stop-loss order at FYERS (the SL-M from ticket.py protect) is
+  live   the stop-loss order at FYERS (sent when the entry filled) is
          moved up to the new stop (FYERS' modify order), so FYERS sells when
          it is hit, even if this computer is asleep. Without that order at
          FYERS there is nothing to move: press STOP-LOSS (protect) first. The
@@ -147,14 +147,7 @@ def entry_facts(sym, portfolio, broker_state, plan, today):
     shares = float(pos["shares"])
     cost = sum(float(l.get("cost", 0)) for l in pos.get("lots", []))
     entry = cost / shares if shares else None
-    stop = target = None
-    for r in (broker_state or {}).get("orders", []):
-        if str(r.get("symbol", "")).upper() == sym and r.get("kind") == "entry" and r.get("stop") and \
-                ticket.rec_day(r) == today:
-            stop = float(r["stop"])
-    if plan and str(plan.get("symbol", "")).upper() == sym:
-        stop = stop or plan.get("stop")
-        target = plan.get("target")
+    stop, target = ticket.levels(sym, broker_state, plan, today)
     if not entry or not stop:
         return None
     return entry, float(stop), target, shares
@@ -194,8 +187,8 @@ def check(cfg, now_utc, bars_for, price_for, paths=None, live_ops=None, log=prin
             except TrailError as e:
                 log("trail: %s" % e)
                 continue
-            rec["day"] = today
-            fill_at = _first_fill_ts(bstate, sym, today)
+            rec["day"], rec["on"] = today, now_ts
+            fill_at = ticket.held_since(bstate, sym, today)
             if fill_at:
                 rec["since"] = fill_at - (fill_at % BAR) + BAR      # candles that started after the fill
                 rec["last_bar"] = rec["since"] - BAR
@@ -219,18 +212,6 @@ def check(cfg, now_utc, bars_for, price_for, paths=None, live_ops=None, log=prin
             rec["exited"] = {"how": "closed", "at": ticket.ist_iso(now_utc)}
     save(doc, paths["trail"])
     return doc
-
-
-def _first_fill_ts(bstate, sym, today):
-    for r in bstate.get("orders", []):
-        if r.get("status") == "filled" and str(r.get("symbol", "")).upper() == sym and r.get("side") == "buy" \
-                and ticket.rec_day(r) == today and r.get("at"):
-            try:
-                t = datetime.datetime.fromisoformat(str(r["at"]))
-                return int(t.timestamp())
-            except ValueError:
-                return None
-    return None
 
 
 def _paper_exit(rec, paths, cfg, now_utc, today, log):
@@ -261,6 +242,8 @@ def _live_follow(rec, moves, bstate, today, ops, paths, cfg, now_utc, log):
             log("trail: %s: %s" % (rec["symbol"], rec["note"]))
         return
     rec["note"] = None
+    if rec.get("broker_stop_id") != stop_id and rec["stop"] > rec["initial_stop"] + 1e-9:
+        rec["move_pending"] = True               # a new stop-loss order: raise it to where the trail is
     rec["broker_stop_id"] = stop_id
     if moves or rec.get("move_pending"):
         # move_pending: FYERS did not take the last move, so its stop-loss is still lower than
@@ -283,18 +266,15 @@ def _live_follow(rec, moves, bstate, today, ops, paths, cfg, now_utc, log):
     except fyers_api.FyersError:
         return
     row = next((o for o in book if str(o.get("id")) == str(stop_id)), None)
-    if row and row.get("status_word") == "filled" and row.get("tradedPrice"):
-        qty, px = row.get("filledQty") or rec["qty"], float(row["tradedPrice"])
-        ticket.apply_fill(paths["portfolio"], cfg, rec["symbol"], "sell", qty, px, today)
-        ticket.log_fill(paths["state"], now_utc, today, rec["symbol"], "sell", qty, px,
-                        reason="trail" if rec["stop"] > rec["initial_stop"] else "stop")
-        ticket._record(paths["state"], {
-            "at": ticket.ist_iso(now_utc), "date": today, "status": "stop-filled", "symbol": rec["symbol"],
-            "broker_order_id": stop_id, "price": px,
-            "plain": "FYERS stop-loss %s filled: SELL %s %s at %s" % (stop_id, ticket._str_num(qty), rec["symbol"],
-                                                                     ticket._p(px))})
-        rec["exited"] = {"how": "trailing stop" if rec["stop"] > rec["initial_stop"] else "stop", "price": px,
-                         "at": ticket.ist_iso(now_utc)}
+    if not row:
+        return
+    placed = next((r for r in reversed(bstate.get("orders", [])) if r.get("status") == "placed"
+                   and str(r.get("broker_order_id")) == str(stop_id)), None)
+    if placed:                                   # ticket.settle records each filled share once
+        ticket.settle(paths, cfg, now_utc, today, dict({"qty": rec["qty"]}, **placed), row)
+    if row.get("status_word") == "filled" and row.get("tradedPrice"):
+        rec["exited"] = {"how": "trailing stop" if rec["stop"] > rec["initial_stop"] else "stop",
+                         "price": float(row["tradedPrice"]), "at": ticket.ist_iso(now_utc)}
 
 
 # ---------------------------------------------------------------- CLI

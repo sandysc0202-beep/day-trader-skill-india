@@ -6,8 +6,8 @@ description: >-
   ticket (a bracket shows its stop-loss, target and the max loss at the stop)
   plus the exact body FYERS will get, records your yes word for word, then
   Claude's own Allow once / Deny card asks again before ticket.py place sends
-  it. The entry goes alone; after it fills, the stop-loss (an SL-M sell)
-  follows as its own ticket. Builds the sell ticket that closes a day trade
+  it. The entry goes first; as soon as it fills, its stop-loss (an SL-M
+  sell) goes in by itself, under the same yes. Builds the sell ticket that closes a day trade
   by your flat-by time, cancels the open stop first, records fills, and logs
   each trade's max loss so trader-risk can hold the daily limit. Also logs
   you in to FYERS each morning (tokens expire at 6:30 AM), and with that
@@ -42,7 +42,9 @@ python3 "${CLAUDE_SKILL_DIR}/ticket.py" show                     # every ticket,
 python3 "${CLAUDE_SKILL_DIR}/ticket.py" approve --index 1 --reply "yes"
 python3 "${CLAUDE_SKILL_DIR}/ticket.py" place --index 1          # LIVE: sends it to FYERS, records id and fill
 python3 "${CLAUDE_SKILL_DIR}/ticket.py" result --index 1 --status paper --filled-qty 60 --filled-price 1412.45
-python3 "${CLAUDE_SKILL_DIR}/ticket.py" protect --symbol RELIANCE        # the stop-loss ticket after the entry fills
+python3 "${CLAUDE_SKILL_DIR}/ticket.py" protect --symbol RELIANCE        # a stop-loss ticket, when there is none at FYERS
+python3 "${CLAUDE_SKILL_DIR}/live.py" check                      # LIVE: record late fills, stop-losses, warnings
+python3 "${CLAUDE_SKILL_DIR}/paper.py" check                     # paper: sell what hit its stop or target
 python3 "${CLAUDE_SKILL_DIR}/ticket.py" cancel --broker-id 26110100012345 # LIVE: the open stop, before a flatten
 python3 "${CLAUDE_SKILL_DIR}/ticket.py" flatten --symbol RELIANCE --qty 60
 python3 "${CLAUDE_SKILL_DIR}/ticket.py" fill --symbol RELIANCE --side sell --qty 60 --price 1420.70
@@ -54,8 +56,9 @@ python3 "${CLAUDE_SKILL_DIR}/fyers_api.py" positions | orders | funds | quote RE
 
 `ticket.py` renders tickets, checks that a reply is a real yes for that
 order, builds the stop-loss and flatten tickets, and keeps the log in
-`trader/state/broker.json`. Only `place` (and `cancel`) talk to FYERS, through
-`fyers_api.py` next to it. `--now "2026-10-19 10:15"` pins the clock (IST).
+`trader/state/broker.json`. Orders reach FYERS from `place` and `cancel`, and
+from `live.py` and `trail.py`, which only send, resize or raise the stop-loss
+of an entry the user already approved. All go through `fyers_api.py`. `--now "2026-10-19 10:15"` pins the clock (IST).
 
 ## What it reads and writes
 
@@ -65,7 +68,8 @@ order, builds the stop-loss and flatten tickets, and keeps the log in
 | `trader/state/risk.json` | trader-risk's verdicts; only a PASS from today is READY |
 | `trader/state/broker.json` | every yes, no, placed, paper, failed, cancelled and filled, with FYERS' order ids |
 | `trader/portfolio.json` | cash and shares, updated by `place` (on a fill), `fill` and `result --filled-qty` |
-| `trader/plan.json` | the stop for `protect`, the flat-by time for `flatten` |
+| `trader/plan.json` | the flat-by time for `flatten`, and the stop when the entry's own record has none |
+| `trader/state/live.json` | what `live.py` is warning about now |
 | `trader/fyers.json` | your FYERS app id and redirect URL (not secret) |
 | `trader/fyers.secret` or `FYERS_SECRET` | the app secret: the user puts it there, Claude never reads it out |
 | `trader/state/fyers_token.json` | today's access token (expires 6:30 AM IST) |
@@ -87,20 +91,28 @@ order, builds the stop-loss and flatten tickets, and keeps the log in
 A bracket in `orders.json` (the entry with a stop-loss and a target) is sent
 as **the entry only**:
 
-- After the entry fills, `ticket.py protect` writes the stop-loss: an SL-M
-  sell for the shares held, at the plan's stop. It goes through trader-risk
-  (an exit, never blocked by a day limit), its own yes and its own `place`.
+- As soon as the entry fills, its stop-loss goes in: an SL-M sell of the
+  filled shares, at the stop on the ticket. The user's yes for the entry covers
+  it, and the ticket says so. If the entry fills in parts, the stop-loss is
+  raised to cover every filled share. If FYERS refuses it, it is tried three
+  times and the dashboard keeps saying NO STOP-LOSS. One the user cancels is
+  not put back.
+- `"auto_stop_loss": false` in the config turns that off. Then, and whenever a
+  position has no stop-loss, `ticket.py protect` writes it as its own ticket:
+  trader-risk (an exit, never blocked by a day limit), its own yes, `place`.
 - The target is NOT placed at FYERS. trader-alerts watches it. When it rings
-  and the user wants out, that is `flatten`, after cancelling the open
-  stop-loss. Two open sells that do not cancel each other could both fill and
+  and the user wants out, that is `flatten`, which cancels the open
+  stop-loss first. Two open sells that do not cancel each other could both fill and
   leave the user short.
 - FYERS also offers a stop-loss and target attached to an order or a
   position, one cancelling the other. The pack does not use it yet: FYERS'
   docs do not say plainly whether those values are prices or offsets, and a
   wrong guess with real money is not worth it. Try it by hand in the FYERS
   app first if you want it.
-- An SL-M order triggers at the stop and then sells at the market: in a fast
-  drop it fills lower.
+- An SL-M order triggers at the stop and then sells near the market. FYERS puts
+  a price limit on market orders from the API (market price protection, since
+  April 2026), so in a fast drop it can fill lower, fill in part, or wait.
+  `live.py` warns when the price is under the stop and shares are left.
 
 ## Setup: FYERS (once)
 
@@ -186,39 +198,46 @@ only:
 
 Paper: when the price reaches the stop, the exit is recorded as a paper sell
 at the stop (`trail-exit` in the log). Live: the SL-M stop-loss order at
-FYERS from `protect` is moved up (FYERS' modify order), so FYERS does the
+FYERS is moved up (FYERS' modify order), so FYERS does the
 selling, even with this computer asleep, and the fill is recorded when FYERS
 reports it. If FYERS does not take a move (no answer, or an error), its
 stop-loss is still at the lower price: the position's note says so and the
 move is asked again on every look until FYERS takes it. Without that order at
-FYERS there is nothing to move: run `protect` first. The app never sends a second sell for the same shares. The
+FYERS there is nothing to move: run `protect` first. The app never sends a
+second sell for the same shares. The
 dashboard checks every 5 seconds while it runs; without it, `python3
 trail.py check` does one pass and `trail.py show` lists every move. Compare
 it on past data first: `/trader-backtest` with `--trail`.
 
 ## Steps: while it is open, and out by the close
 
-1. **The stop-loss, right after the entry fills:** `ticket.py protect
-   --symbol SYM` (qty from `trader/portfolio.json`, or `--qty` from
-   `fyers_api.py positions`; the stop from the plan, or `--stop`). Then
-   `/trader-risk`, `ticket.py show`, the user's yes, and `ticket.py place`.
+1. **The stop-loss.** Check that it is there: `ticket.py place` says "Stop-loss
+   sent to FYERS". The dashboard keeps watching orders that fill later;
+   without it, run `live.py check` until the entry is filled. If it says NO
+   STOP-LOSS: `ticket.py protect --symbol SYM` (`--stop` and `--qty` if you
+   need them), `/trader-risk`, `ticket.py show`, the user's yes, `place`.
 2. trader-alerts watches the stop, the target and the flat-by time
-   (`alerts.py add --from-plan`). When the SL-M stop-loss fills, record it:
-   `ticket.py fill --symbol SYM --side sell --qty Q --price P`.
+   (`alerts.py add --from-plan`). When the SL-M stop-loss fills, the
+   dashboard (or `live.py check`) records it. Never add it by hand as well.
 3. **By `flat_by` (15:00 IST)**, or when the target alert rings and the user
    wants out:
    1. `ticket.py flatten --symbol SYM` writes a market sell (INTRADAY) and
       names the open stop-loss's FYERS id if it has one.
-   2. `ticket.py cancel --broker-id ID` for that stop first (its own Allow
-      once). Otherwise both sells can fill and leave the user short.
-   3. `/trader-risk`. A sell that only closes what the user holds is never
+   2. `/trader-risk`. A sell that only closes what the user holds is never
       blocked by the daily limits or the entry window.
-   4. `ticket.py show`, the user's yes for that one order, `ticket.py place`.
+   3. `ticket.py show`, the user's yes for that one order, `ticket.py place`.
+      It cancels the open stop-loss first. If FYERS will not cancel it, or it
+      has just sold, nothing more is sent. If FYERS refuses the sell, the
+      stop-loss is put back.
 4. FYERS squares off open INTRADAY positions itself from 3:05 PM for stocks
    that have F&O contracts (3:20 PM for the rest), and charges for it. Being
    flat by 15:00 avoids that.
-5. **Paper closes itself.** With `"paper": true` there is no broker to square
-   off, so `flat.py` does: every open paper INTRADAY position that is past
+5. **Paper closes itself.** With `"paper": true` there is no stop-loss waiting
+   at a broker, so `paper.py` sells at the stop or the target, by the
+   backtest's rules: a candle that touches both counts as the stop, a gap past
+   the stop sells at the open, and the log says `stop`, `target` or `trail`.
+   Unlike the backtest it adds no slippage. It catches up on what was hit while
+   the dashboard was closed. Nobody squares off either, so `flat.py` does: every open paper INTRADAY position that is past
    `flat_by` is sold at that day's 15:00 price (the close of the 5-minute
    candle that ends at 15:00; the last price if there is none). A position
    left open from an earlier day is closed at that day's price and dated that
@@ -257,24 +276,25 @@ ORDER 1 of 1, LIVE ACCOUNT, REAL MONEY, FYERS
       "offlineOrder": false,
       "orderTag": "daytrader"
     }
-  FYERS gets the entry only. After the entry fills,
-  ticket.py protect writes the stop-loss (an SL-M sell at 358.32) as its own ticket, with its
-  own yes. The target is watched by trader-alerts and closed with ticket.py flatten: two
-  open sells that do not cancel each other could both fill and leave you short.
+  Your yes covers TWO orders: this entry and, as soon as it fills, its stop-loss (an SL-M
+  sell of the filled shares at 358.32), which ticket.py place sends by itself. The target is
+  watched by trader-alerts and closed with ticket.py flatten: two open sells that do not
+  cancel each other could both fill and leave you short.
   Reply "yes" to place this one order, or "no" to skip it.
   Claude's own card then asks again before ticket.py place runs: Allow once sends it.
 ```
 
 The user replies "yes". Claude records it and runs `ticket.py place --index
 1`; the card shows that command with Allow once and Deny. After the fill,
-`protect` writes the SL-M sell at 358.32 for 8 shares (`"type": 3, "side":
--1, "stopPrice": 358.32`), and that goes through its own check and its own
-yes. The `why` and the plan stay in the file; they are never sent.
+the SL-M sell at 358.32 for 8 shares (`"type": 3, "side": -1, "stopPrice":
+358.32`) goes in by itself. The `why` and the plan stay in the file; they are never sent.
 
 ## What it never does
 
-- Never places an order without all three gates, and never two orders on one yes.
-- Never places orders from a scheduled or background task: nobody is there to say yes.
+- Never places an order without all three gates, and never two orders on one yes,
+  except the entry's own stop-loss, which its ticket names.
+- Never opens a position from a scheduled or background task: nobody is there to say yes. The only order
+  sent in the background is the stop-loss of an entry the user approved.
 - Never asks for, reads, stores or repeats API secrets, passwords or TOTP codes.
 - Never switches `"paper"` to false. The user does that themselves.
 - Never places F&O, MTF (margin) or short orders on its own, never uses GTT or

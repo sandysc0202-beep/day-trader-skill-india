@@ -188,7 +188,8 @@ def _bars_and_price(sym, day):
             doc = json.loads(r.read().decode("utf-8", "replace"))
     res = doc["chart"]["result"][0]
     q = res["indicators"]["quote"][0]
-    bars = [{"t": t, "c": c} for t, c in zip(res.get("timestamp") or [], q["close"]) if c is not None]
+    bars = [{"t": t, "o": o, "h": h, "l": l, "c": c} for t, o, h, l, c in
+            zip(res.get("timestamp") or [], q["open"], q["high"], q["low"], q["close"]) if None not in (o, h, l, c)]
     price = res["meta"].get("regularMarketPrice") or (bars[-1]["c"] if bars else None)
     return bars, price
 

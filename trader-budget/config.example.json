@@ -19,6 +19,7 @@
   "fyers_plan": "standard",
   "fyers_only": false,
   "trailing_stop": false,
+  "auto_stop_loss": true,
   "paper": true,
   "blocked": [],
   "allow_options": false,

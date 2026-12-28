@@ -34,7 +34,7 @@ The rules, the same as the live pack:
                   as trader-risk does
   charges         FYERS equity intraday (fyers.in/charges-list, checked
                   2026-11-02): brokerage the lower of Rs 20 and 0.03% an order
-                  (Rs 15 flat with "fyers_plan": "prime"), STT 0.025% of the
+                  (Rs 15 or 0.03% with "fyers_plan": "prime"), STT 0.025% of the
                   sell, NSE transaction charges 0.0030699%, SEBI Rs 10 a crore,
                   NSE IPFT Rs 0.01 a crore, stamp duty 0.003% of the buy, GST
                   18% on brokerage + exchange + SEBI + IPFT
@@ -189,11 +189,8 @@ def fyers_only_on():
 def charges(buy_value, sell_value, prime=False):
     """FYERS equity intraday charges for one round trip (a buy and a sell), in rupees."""
     c = CHARGES
-    if prime:
-        brokerage = c["brokerage_prime"] * 2
-    else:
-        brokerage = min(c["brokerage_cap"], c["brokerage_pct"] * buy_value) + \
-            min(c["brokerage_cap"], c["brokerage_pct"] * sell_value)
+    cap = c["brokerage_prime"] if prime else c["brokerage_cap"]
+    brokerage = min(cap, c["brokerage_pct"] * buy_value) + min(cap, c["brokerage_pct"] * sell_value)
     turnover = buy_value + sell_value
     stt = c["stt_sell"] * sell_value
     exchange = c["exchange"] * turnover

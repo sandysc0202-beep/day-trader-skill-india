@@ -130,7 +130,7 @@ loss.
 
 `why` and `plan` are notes for trader-risk and trader-broker. They are never
 sent to FYERS. trader-broker sends the entry as a FYERS market order with
-product INTRADAY; the stop-loss follows as its own SL-M ticket once the entry
+product INTRADAY; the stop-loss follows as an SL-M order as soon as the entry
 fills, and trader-alerts watches the target. With the stop at 300.00 instead, one share would risk 64.18 and the
 same rules buy 7: a stop that far is allowed, just smaller. With the tests'
 small account (₹5,000 budget, ₹50 max loss) it is 8 shares and a refusal at

@@ -72,7 +72,7 @@ batch that is fine order by order but breaks a limit together is caught.
 | stop | (entries) no stop while `require_stop` is true (a bracket `stop_loss_stop_price`, or the order's plan stop); a stop on the wrong side of the entry |
 | loss | (entries) qty x (entry minus stop) over `max_loss_per_trade_inr` |
 | reward:risk | (entries) (target minus entry) / (entry minus stop) under `min_reward_risk` |
-| daily loss | (entries) the max losses at the stops of today's entries, plus this one, over `max_daily_loss_inr` |
+| daily loss | (entries) the max losses at the stops of today's entries, plus this one, over `max_daily_loss_inr`. A trade that really lost more than its max loss, after charges, counts at what it lost; a win frees no room |
 | trades | (entries) `max_trades_per_day` entries already placed today |
 | window | (entries) before `no_entries_before` or after `no_entries_after`, or the market is closed |
 | pdt | (entries, only with `pdt_guard` true) 3 day trades already in the last 5 trading days |
@@ -149,7 +149,7 @@ The same 8 shares checked at 10:40 with the 10:37 quote (366.48) in
 `trader/prices.json` are blocked twice: 8 x 8.16 = ₹65.28 at the stop, and
 reward:risk 0.44. At 9:25 they are blocked by the window (no new entries
 before 9:30). The 3:00 PM sell that closes the position passes, even at the
-entry cutoff: it is an exit, and so is the SL-M stop-loss ticket from
+entry cutoff: it is an exit, and so is an SL-M stop-loss ticket from
 trader-broker `protect`.
 
 ## Rules

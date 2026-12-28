@@ -69,14 +69,20 @@ box to compare.
 
 **P&L is after charges.** The Day P&L, the Journal and "lost today" in the
 Limits panel take off FYERS' intraday charges with the same rates as the
-backtest: brokerage (Rs 20 or 0.03% an order, Rs 15 on Prime), STT, exchange
+backtest: brokerage (Rs 20 or 0.03% an order, at most Rs 15 on Prime), STT, exchange
 and SEBI fees, stamp duty and GST. A closed trade shows its charges under its
 net P&L; an open position counts what closing it now would cost. Hover a
 figure for the amount before charges. They are estimates: a live account's
 real charges are on FYERS' contract note. A trade held overnight (delivery)
-is charged differently and is left before charges. The risk check's own
-daily-loss rule is unchanged: it adds up each entry's maximum loss at its
-stop, not realised P&L.
+is charged differently and is left before charges. The risk check's
+daily-loss rule adds up each entry's maximum loss at its stop, or what the
+trade really lost after charges if that was more.
+
+**Paper trades close themselves at the stop and the target.** The dashboard
+sells a paper position when its stop or target is hit, by the backtest's rules,
+and the journal says which. If the dashboard was closed at the time, it
+replays the candles when it opens and records the sell at the right time. Each
+position keeps the stop and target it was bought with, whatever you plan next.
 
 **Paper trades close themselves at flat-by.** Any paper position still open
 at 15:00 (your `flat_by`) is sold at the 15:00 price: the close of the
@@ -89,10 +95,18 @@ left to FYERS, which squares off INTRADAY from 3:05 PM; CNC is never closed.
 In the demo, the **15:05** button on the replay bar jumps past flat-by.
 
 Positions get **FLATTEN** (a market sell ticket, through the risk check and
-your yes again) and, live, **STOP-LOSS** (the SL-M sell from `ticket.py
-protect`). Before a live flatten, cancel the open stop-loss (`ticket.py
-cancel --broker-id ID`, shown in the flatten message) so both sells cannot
-fill.
+your yes again). A live flatten cancels the open stop-loss
+first and is not sent if that fails, so both sells cannot fill.
+
+**Live orders are followed after they are sent.** Every few seconds the
+dashboard reads your FYERS order book: late and part fills are recorded once,
+rejections are logged, and a filled entry gets its stop-loss by itself (your
+yes to the entry covers it, and the ticket says so). Each live position shows
+`stop-loss at FYERS` with a **CANCEL STOP** button, or **NO STOP-LOSS AT
+FYERS** with a **STOP-LOSS** button. A warning shows when the price is under
+the stop but shares are left, which FYERS' price protection on market orders
+can cause. Keep the dashboard open while a live trade is on. This has been
+tested against a fake FYERS only: watch the first trade in the FYERS app too.
 
 ## FYERS
 

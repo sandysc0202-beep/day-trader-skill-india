@@ -535,6 +535,13 @@ def modify_stop(order_id, stop_price):
     return {"id": str(doc.get("id") or order_id), "message": doc.get("message", "")}
 
 
+def modify_qty(order_id, qty):
+    """Change how many shares an open SL-M order covers (an entry that filled in parts)."""
+    body = {"id": str(order_id), "type": ORDER_TYPES["stop"], "qty": int(qty)}
+    doc = request("PATCH", API + "/orders/sync", body, auth=auth_header())
+    return {"id": str(doc.get("id") or order_id), "message": doc.get("message", "")}
+
+
 # ---------------------------------------------------------------- data
 
 QUOTES_MODE = os.path.join("trader", "state", "fyers_quotes.json")

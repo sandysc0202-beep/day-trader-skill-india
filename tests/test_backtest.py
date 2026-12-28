@@ -92,7 +92,9 @@ class Rules(unittest.TestCase):
         self.assertAlmostEqual(c["total"], 18.09 + 7.575 + 1.851 + 0.06 + 0.9 + 0.18 * (18.09 + 1.851 + 0.0603),
                                delta=0.02)
         self.assertEqual(bt.charges(200000, 200000)["brokerage"], 40.0)          # capped at ₹20 an order
-        self.assertEqual(bt.charges(30000, 30300, prime=True)["brokerage"], 30.0)  # Prime: ₹15 an order
+        # Prime is ₹15 or 0.03%, whichever is less: the same as standard under ₹50,000 an order
+        self.assertEqual(bt.charges(30000, 30300, prime=True)["brokerage"], 18.09)
+        self.assertEqual(bt.charges(200000, 200000, prime=True)["brokerage"], 30.0)
 
     def test_streaks(self):
         self.assertEqual(bt.streaks([5, -1, -2, -3, 4, 4, -1]), (3, 2))

@@ -133,6 +133,27 @@ minute without them, every 3 minutes on the standard plan and every 5 on Yahoo
 session one line every five minutes goes to `trader/market-log.jsonl` on your
 computer, so you can test later whether green sectors helped.
 
+## Futures Build-up
+
+The panel under Market Now puts a stock's price and its futures open interest
+together. Open interest is how many futures positions are open.
+
+| Group | Price | Open interest | Often read as |
+|---|---|---|---|
+| Long build-up | up | up | new buying behind the rise |
+| Short covering | up | down | sellers getting out; can fade |
+| Short build-up | down | up | new selling behind the fall |
+| Long unwinding | down | down | buyers getting out |
+
+- Only the roughly 200 stocks that have futures are in it.
+- It needs the FYERS Prime plan and today's login. FYERS gives this one contract
+  a request, so a round takes about four minutes, then starts again a minute
+  later while the page is open. It waits while a scan runs.
+- This month's and next month's contracts are added together, so rolling over
+  is not mistaken for closing. In the last days before expiry many positions
+  close anyway: the panel says so.
+- **SCAN** marks today's scanner hits. Nothing else in the app reads the panel.
+
 ## FYERS
 
 **CONNECT FYERS** in the top bar:

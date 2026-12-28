@@ -60,19 +60,19 @@ a:hover { text-decoration: underline; }
 /* ---------------------------------------------------------------- layout */
 .app { position: relative; z-index: 2; display: grid; gap: 12px; padding: 12px 14px 24px; align-items: start;
   grid-template-columns: 300px minmax(0, 1fr) 360px;
-  grid-template-areas: "top top top" "demo demo demo" "left main right" "market market market"; }
-.top { grid-area: top; } .left { grid-area: left; } .main { grid-area: main; } .right { grid-area: right; } .market { grid-area: market; min-width: 0; }
+  grid-template-areas: "top top top" "demo demo demo" "left main right" "market market market" "build build build"; }
+.top { grid-area: top; } .left { grid-area: left; } .main { grid-area: main; } .right { grid-area: right; } .market { grid-area: market; min-width: 0; } .build { grid-area: build; min-width: 0; }
 .duo { display: grid; grid-template-columns: repeat(auto-fit, minmax(440px, 1fr)); gap: 12px; align-items: start; }
 @media (max-width: 1000px) { .duo { grid-template-columns: minmax(0, 1fr); } }
 td, th { overflow-wrap: anywhere; }
 .left, .right, .main { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
 @media (max-width: 1280px) {
-  .app { grid-template-columns: 290px minmax(0, 1fr); grid-template-areas: "top top" "demo demo" "left main" "right right" "market market"; }
+  .app { grid-template-columns: 290px minmax(0, 1fr); grid-template-areas: "top top" "demo demo" "left main" "right right" "market market" "build build"; }
   .right { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); align-items: start; }
   .duo { grid-template-columns: 1fr; }
 }
 @media (max-width: 820px) {
-  .app { grid-template-columns: minmax(0, 1fr); grid-template-areas: "top" "demo" "main" "right" "left" "market"; padding: 10px 16px 24px; }
+  .app { grid-template-columns: minmax(0, 1fr); grid-template-areas: "top" "demo" "main" "right" "left" "market" "build"; padding: 10px 16px 24px; }
   .top { grid-template-columns: 1fr; }
 }
 
@@ -318,6 +318,12 @@ footer { position: relative; z-index: 2; text-align: center; color: var(--dim); 
 @media (max-width: 1000px) { .mk-top { grid-template-columns: minmax(0, 1fr); } }
 @media (max-width: 420px) { .mk-cards { grid-template-columns: minmax(0, 1fr); } .mk-row.sec { grid-template-columns: minmax(80px, 110px) minmax(40px, 1fr) 54px 50px; } }
 
+.bl-cards { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; align-items: start; }
+.bl-cards .mk-row.stk { grid-template-columns: minmax(0, 1fr) 62px 62px; }
+.bl-scan { color: var(--cyan); font-size: 11px; }
+@media (max-width: 1200px) { .bl-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 560px) { .bl-cards { grid-template-columns: minmax(0, 1fr); } }
+
 /* ---------------------------------------------------------------- phone: last, so it wins */
 @media (max-width: 820px) {
   .top { grid-template-columns: minmax(0, 1fr); gap: 12px; }
@@ -472,6 +478,14 @@ footer { position: relative; z-index: 2; text-align: center; color: var(--dim); 
         <span class="seg" role="group" aria-label="Stocks shown in each sector"><button class="sm" data-n="10">10</button><button class="sm" data-n="20">20</button></span>
       </div></div>
     <div class="pb" id="mktBox"><div class="empty">Loading the market…</div></div>
+  </section>
+
+  <!-- ================================================================ futures build-up: who is behind a move -->
+  <section class="panel build" id="build">
+    <div class="ph"><h2><span class="idx">10</span>Futures Build-up <span class="src" data-src="buildup"></span></h2>
+      <div class="row"><span class="muted mono" id="bldAt" style="font-size:11px"></span>
+        <span class="seg" role="group" aria-label="Stocks shown in each group"><button class="sm" data-all="0">TOP 10</button><button class="sm" data-all="1">ALL</button></span></div></div>
+    <div class="pb" id="bldBox"><div class="empty">Loading…</div></div>
   </section>
 </div>
 
@@ -1068,6 +1082,39 @@ function bindMarket() {
   });
   document.addEventListener("visibilitychange", refreshMarket);
 }
+/* ====================================================================== Futures build-up: price and open interest together. Display only. */
+S.bld = { doc: null, all: false };
+const BUILD = [["long", "Long build-up", "Price up, new positions opening", "up"], ["covering", "Short covering", "Price up, positions closing", "up"],
+  ["short", "Short build-up", "Price down, new positions opening", "down"], ["unwinding", "Long unwinding", "Price down, positions closing", "down"]];
+async function refreshBuild() {
+  if (document.hidden) return;
+  try { S.bld.doc = await api("/api/buildup"); renderBuild(); } catch (e) { if (!S.bld.doc) $("bldBox").innerHTML = `<div class="err">${esc(e.message)}</div>`; }
+}
+function renderBuild() {
+  const d = S.bld.doc, box = $("bldBox"); if (!d) return;
+  document.querySelectorAll("#build [data-all]").forEach((x) => { const on = (x.dataset.all === "1") === S.bld.all; x.classList.toggle("on", on); x.setAttribute("aria-pressed", on); });
+  $("bldAt").textContent = d.at ? "round finished " + d.at + " IST" : "";
+  if (d.error) { box.innerHTML = `<div class="note">${esc(d.error)}</div>`; return; }
+  let h = "";
+  if (d.expiry_days != null && d.expiry_days <= 2) h += `<div class="note amber" style="margin-bottom:10px">Futures expire ${d.expiry_days <= 0 ? "today" : d.expiry_days === 1 ? "tomorrow" : "in 2 days"}. Many positions close only because of that, so trust covering and unwinding less.</div>`;
+  if (d.note) h += `<div class="note amber" style="margin-bottom:10px">${esc(d.note)}</div>`;
+  if (!d.round) h += `<div class="note" style="margin-bottom:10px">${d.waiting ? "Waiting for the scan to finish. " : ""}First round: ${d.done} of ${d.total || "about 200"} stocks read. It takes about four minutes.</div>`;
+  const hits = new Set(S.hits.map((x) => x.symbol)), little = d.rows.filter((x) => x.kind === "little").length;
+  h += '<div class="bl-cards">' + BUILD.map(([k, name, what, c]) => {
+    const all = d.rows.filter((x) => x.kind === k).sort((a, b) => Math.abs(b.oi) - Math.abs(a.oi)), rows = S.bld.all ? all : all.slice(0, 10);
+    return `<div class="mk-card"><h3><span>${name}</span><span class="mono ${c}">${all.length}</span></h3><div class="note" style="margin:0 4px 6px">${what}</div><div class="mk-row stk mk-head"><span>Stock</span><span class="v">Price</span><span class="v">OI</span></div>` +
+      (rows.map((x) => `<button class="mk-row stk" data-sym="${esc(x.s)}" title="${esc(S.mkt.of[x.s] || x.s)}"><span>${esc(x.s)}${hits.has(x.s) ? ' <b class="bl-scan">SCAN</b>' : ""}</span><span class="v ${cls(x.price)}">${pct(x.price)}</span><span class="v">${pct(x.oi)}</span></button>`).join("") || '<div class="note" style="margin:4px">None</div>') + "</div>";
+  }).join("") + `</div><div class="note" style="margin-top:12px">${little} more with little change (price under 0.25% or open interest under 1%). Only stocks that have futures are here. Both columns are since yesterday; open interest (OI) adds this month's and next month's contracts. SCAN marks today's scanner hits. Every futures contract has a buyer and a seller, so this is a clue, not a signal: the scanner, plan and risk check do not use it.</div>`;
+  box.innerHTML = h;
+}
+function bindBuild() {
+  $("build").addEventListener("click", (e) => {
+    const t = e.target.closest("[data-all],[data-sym]"); if (!t) return;
+    if (t.dataset.sym) { selectSymbol(t.dataset.sym); $("symName").scrollIntoView({ behavior: "smooth", block: "center" }); return; }
+    S.bld.all = t.dataset.all === "1"; renderBuild();
+  });
+  document.addEventListener("visibilitychange", refreshBuild);
+}
 async function refreshNews() {
   try {
     const n = await api("/api/news?symbols=" + encodeURIComponent(((S.status && S.status.favorites) || []).slice(0, 12).join(",")));
@@ -1400,7 +1447,7 @@ function connect() {
   es.onerror = () => { $("phase").innerHTML = '<span class="down pulse">●</span> RECONNECTING…'; };
 }
 async function boot() {
-  Chart.init(); bindLists(); bindOrderBox(); bindPos(); bindMarket();
+  Chart.init(); bindLists(); bindOrderBox(); bindPos(); bindMarket(); bindBuild();
   $("btnScan").onclick = (e) => doScan(e.currentTarget);
   $("btnEntry").onclick = (e) => doEntry(e.currentTarget);
   $("btnPlan").onclick = (e) => doPlan(e.currentTarget);
@@ -1443,9 +1490,10 @@ async function boot() {
   await Promise.all([refreshState(), refreshBook()]);
   const first = S.symbol || (S.hits[0] && rankedHits()[0].symbol) || (S.status.favorites || [])[0];
   if (first) selectSymbol(first);
-  connect(); refreshNews(); refreshMarket();
+  connect(); refreshNews(); refreshMarket(); refreshBuild();
   setInterval(refreshBook, 5000);
   setInterval(refreshNews, 180000);
+  setInterval(refreshBuild, 15000);
   setInterval(refreshMarket, S.status.demo ? 3000 : 15000);
 }
 boot();

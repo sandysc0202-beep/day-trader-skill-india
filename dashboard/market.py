@@ -9,6 +9,9 @@ Display only: nothing here feeds the scanner, the plan or the risk check.
   pace      how far a stock moved in about the last five minutes, in per cent
 """
 
+import csv
+import io
+
 PACE = 300                  # seconds back that "now" is compared with
 PACE_MIN, PACE_MAX = 170, 480
 FLAT = 0.005                # under this many per cent either way counts as unchanged
@@ -87,3 +90,51 @@ def summary(quotes, sectors, before=None):
             "stocks": stocks, "has_pace": any(x["pace"] is not None for x in stocks),
             "rising": [x["s"] for x in moving if x["pace"] > 0][:8],
             "falling": [x["s"] for x in reversed(moving) if x["pace"] < 0][:8]}
+
+
+# ---------------------------------------------------------------- futures build-up
+
+INDEX_FUTURES = {"NIFTY", "BANKNIFTY", "FINNIFTY", "MIDCPNIFTY", "NIFTYNXT50"}
+SMALL_PRICE, SMALL_OI = 0.25, 1.0       # per cent: a smaller move than either is "little change"
+BUILDUP = ("long", "covering", "short", "unwinding", "little")
+
+
+def contracts_from(text, now):
+    """FYERS' NSE_FO.csv -> {SYM: [(ticker, expiry), ...]}: each stock's two nearest futures. Two, so
+    that traders moving from this month's contract to the next do not look like closed positions."""
+    out = {}
+    for row in csv.reader(io.StringIO(text)):
+        if len(row) < 14 or not row[9].endswith("FUT") or not row[9].startswith("NSE:"):
+            continue
+        sym = row[13].strip().upper()
+        try:
+            expiry = int(float(row[8]))
+        except ValueError:
+            continue
+        if sym and sym not in INDEX_FUTURES and expiry > now:
+            out.setdefault(sym, []).append((row[9], expiry))
+    return {s: sorted(c, key=lambda x: x[1])[:2] for s, c in out.items()}
+
+
+def buildup_of(price_pct, oi_pct):
+    if abs(price_pct) < SMALL_PRICE or abs(oi_pct) < SMALL_OI:
+        return "little"
+    if price_pct > 0:
+        return "long" if oi_pct > 0 else "covering"
+    return "short" if oi_pct > 0 else "unwinding"
+
+
+def buildup(contracts, readings):
+    """readings {ticker: future_oi()} -> rows, only for stocks with every contract read: half a sum
+    would look like a big fall. The price move is the nearest contract's, since yesterday's close."""
+    rows = []
+    for sym, cs in sorted(contracts.items()):
+        got = [readings.get(t) or {} for t, _ in cs]
+        if not got or got[0].get("pct") is None or any(g.get("oi") is None or g.get("prev_oi") is None for g in got):
+            continue
+        oi, prev = sum(g["oi"] for g in got), sum(g["prev_oi"] for g in got)
+        if oi <= 0 or prev <= 0:
+            continue
+        pct = round(100.0 * (oi / prev - 1), 2)
+        rows.append({"s": sym, "price": round(got[0]["pct"], 2), "oi": pct, "kind": buildup_of(got[0]["pct"], pct)})
+    return rows

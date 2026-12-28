@@ -50,7 +50,41 @@ class Arithmetic(unittest.TestCase):
         self.assertEqual(len(syms), len(set(syms)))
 
 
+FO = """1011,NIFTY 26 Dec 29 FUT,11,65,0.1,,s,d,%(near)d,NSE:NIFTY26DECFUT,10,11,1,NIFTY,2,-1.0,XX,1,None
+1012,M&M 27 Jan 26 FUT,13,200,0.1,,s,d,%(next)d,NSE:M&M27JANFUT,10,11,2,M&M,2,-1.0,XX,1,None
+1013,M&M 26 Dec 29 FUT,13,200,0.1,,s,d,%(near)d,NSE:M&M26DECFUT,10,11,3,M&M,2,-1.0,XX,1,None
+1014,M&M 27 Feb 23 FUT,13,200,0.1,,s,d,%(far)d,NSE:M&M27FEBFUT,10,11,4,M&M,2,-1.0,XX,1,None
+1015,M&M 26 Nov 24 FUT,13,200,0.1,,s,d,%(old)d,NSE:M&M26NOVFUT,10,11,5,M&M,2,-1.0,XX,1,None
+1016,M&M 26 Dec 29 3000 CE,15,200,0.1,,s,d,%(near)d,NSE:M&M26DEC3000CE,10,11,6,M&M,2,3000.0,CE,1,None
+1017,INFY 26 Dec 29 FUT,13,400,0.1,,s,d,%(near)d,NSE:INFY26DECFUT,10,11,7,INFY,2,-1.0,XX,1,None
+"""
+
+
+def fo(now):
+    return FO % {"old": now - 30 * 86400, "near": now + 86400, "next": now + 29 * 86400, "far": now + 57 * 86400}
+
+
+class BuildupSums(unittest.TestCase):
+    def test_two_nearest_stock_futures(self):
+        c = market.contracts_from(fo(1000000000), 1000000000)
+        self.assertEqual({s: [t for t, _ in x] for s, x in c.items()},
+                         {"M&M": ["NSE:M&M26DECFUT", "NSE:M&M27JANFUT"], "INFY": ["NSE:INFY26DECFUT"]})
+
+    def test_the_four_groups(self):
+        self.assertEqual([market.buildup_of(*x) for x in ((2, 5), (2, -5), (-2, 5), (-2, -5), (0.1, 9), (3, 0.5))],
+                         ["long", "covering", "short", "unwinding", "little", "little"])
+
+    def test_rolling_over_is_not_closing(self):
+        c = {"X": [("near", 1), ("next", 2)]}
+        near, nxt = {"oi": 60, "prev_oi": 100, "pct": 1.0}, {"oi": 70, "prev_oi": 20, "pct": 1.1}
+        self.assertEqual(market.buildup(c, {"near": near, "next": nxt}), [{"s": "X", "price": 1.0, "oi": 8.33, "kind": "long"}])
+        self.assertEqual(market.buildup(c, {"near": near}), [])               # half a sum is not shown
+
+
 class Demo(td.DemoDashboard):
+    def test_buildup_says_the_demo_has_none(self):
+        self.assertIn("Not in the demo", self.call("GET", "/api/buildup")[1]["error"])
+
     def test_the_panel_fills_in_the_demo(self):
         self.app.clock.set("10:05", playing=False)
         self.app.market_doc = None
@@ -149,7 +183,79 @@ class Live(td.LiveFyers):
         self.assertIn("/options-chain-v3?symbol=NSE%3ANIFTY50-INDEX&strikecount=10", urls[0][1])
 
 
-for _cls, _parent in ((Live, td.LiveFyers), (Demo, td.DemoDashboard)):
+class LiveBuildup(Live):
+    def setUp(self):
+        Live.setUp(self)
+        self.app.fyers_setup({"app_id": "ABCD1234-100", "plan": "prime"})
+        self.app.fetch_text = lambda url: self.downloads.append(url) or fo(int(time.time()))
+        self.read, self.fail = [], None
+        self.real_oi, self.real_sleep = srv.fyers.future_oi, srv.fut_sleep
+        srv.fyers.future_oi, srv.fut_sleep = self.oi_of, self.slept
+        self.app.fut["asked"] = time.time()
+        self.app._fut_contracts()
+
+    def tearDown(self):
+        self.app.fut["asked"] = 0
+        srv.fyers.future_oi, srv.fut_sleep = self.real_oi, self.real_sleep
+        Live.tearDown(self)
+
+    def slept(self, seconds):
+        self.app.scan_job = None                        # a waiting collector goes on once the scan is over
+
+    def oi_of(self, t):
+        self.read.append(t)
+        if self.fail:
+            raise srv.fyers.FyersError(self.fail)
+        return {"oi": 110, "prev_oi": 100, "pct": 1.5, "price": 10}
+
+    def test_a_round_fills_the_panel(self):
+        self.app._fut_round()
+        self.app._fut_loop = lambda: None               # no collector thread in this test
+        d = self.app.buildup()
+        self.assertEqual([(r["s"], r["oi"], r["kind"]) for r in d["rows"]], [("INFY", 10.0, "long"), ("M&M", 10.0, "long")])
+        self.assertEqual((d["total"], d["done"], d["round"], d["expiry_days"], len(self.read)), (2, 2, 1, 1, 3))
+        self.app._fut_contracts()
+        self.assertEqual(len(self.downloads), 1)        # the contract list: once a day
+
+    def test_it_waits_for_a_scan(self):
+        self.app.scan_job = {"running": True}
+        self.app._fut_round()
+        self.assertIsNone(self.app.scan_job)
+
+    def test_a_limit_stops_the_round_at_once(self):
+        self.fail = "FYERS: request limit reached"
+        with self.assertRaises(srv.fyers.FyersError):
+            self.app._fut_round()
+        self.assertEqual(len(self.read), 1)
+
+    def test_nobody_looking_stops_it(self):
+        self.app.fut["asked"] = 0
+        self.app._fut_round()
+        self.assertEqual((self.read, self.app.fut["round"]), ([], 0))
+
+    def test_the_standard_plan_and_no_login_make_no_requests(self):
+        self.app.fyers_setup({"app_id": "ABCD1234-100", "plan": "standard"})
+        self.assertIn("Prime", self.app.buildup()["error"])
+        self.app.fyers_setup({"app_id": "ABCD1234-100", "plan": "prime"})
+        os.remove(srv.fyers.TOKEN)
+        self.assertIn("Log in", self.app.buildup()["error"])
+        self.assertEqual(self.read, [])
+
+    def test_the_depth_answer_is_read(self):
+        doc = {"s": "ok", "d": {"NSE:M&M26DECFUT": {"oi": 5, "pdoi": 4, "chp": -0.5, "ltp": 9, "oipercent": 25}}}
+        real, urls = srv.fyers.request, []
+        srv.fyers.request = lambda m, url, **kw: urls.append(url) or doc
+        try:
+            r = self.real_oi("NSE:M&M26DECFUT")
+        finally:
+            srv.fyers.request = real
+        self.assertEqual(r, {"oi": 5, "prev_oi": 4, "pct": -0.5, "price": 9})
+        self.assertIn("/depth?symbol=NSE%3AM%26M26DECFUT&ohlcv_flag=1", urls[0])
+
+
+for _name in [n for n in dir(Live) if n.startswith("test_")]:
+    setattr(LiveBuildup, _name, None)
+for _cls, _parent in ((Live, td.LiveFyers), (Demo, td.DemoDashboard), (LiveBuildup, td.LiveFyers)):
     for _name in [n for n in dir(_parent) if n.startswith("test_")]:
         setattr(_cls, _name, None)                       # the parents' own tests run in test_dashboard
 del _cls, _parent                                        # or unittest would run those classes too

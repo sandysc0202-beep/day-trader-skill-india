@@ -626,6 +626,15 @@ def option_oi(underlying="NSE:NIFTY50-INDEX", strikes=10):
             "strikes": int(strikes)}
 
 
+def future_oi(ticker):
+    """One futures contract's open interest, from FYERS' market depth (read only; FYERS answers for
+    one contract a request, and its quotes carry no open interest): {"oi", "prev_oi", "pct", "price"}."""
+    q = urllib.parse.urlencode({"symbol": ticker, "ohlcv_flag": 1})
+    doc = request("GET", "%s/depth?%s" % (DATA, q), auth=auth_header(), data_call=True)
+    d = (doc.get("d") or {}).get(ticker) or {}
+    return {"oi": d.get("oi"), "prev_oi": d.get("pdoi"), "pct": d.get("chp"), "price": d.get("ltp")}
+
+
 def history(sym, resolution, start, end):
     """Candles [[epoch, o, h, l, c, v], ...] from start to end (dates, IST), in as many
     requests as FYERS' per-request limit needs (100 days intraday, 366 daily)."""

@@ -315,6 +315,9 @@ def pulse(items, related_max=3, trending_max=8):
     return {"stories": out, "trending": trending}
 
 
+fut_sleep = time.sleep          # tests swap this
+
+
 class App:
     def __init__(self, workdir, demo, port):
         self.demo = demo
@@ -329,6 +332,8 @@ class App:
         self.market_lock = threading.Lock()            # one market refresh at a time
         self.market_doc = None
         self.market_samples = collections.deque(maxlen=60)
+        self.fut = {"contracts": {}, "day": None, "tried": 0, "read": {}, "asked": 0, "thread": None, "round_at": None,
+                    "done": 0, "round": 0, "error": None}
         self.oi = {"at": 0, "doc": None, "trend": []}
         self._sectors = {"at": 0, "rows": {}, "note": None}
         self.lock = threading.Lock()
@@ -1024,6 +1029,95 @@ class App:
         self.market_log(doc, quotes)
         return doc
 
+    # ------------------------------------------------ Futures build-up
+
+    FUT_GAP = 0.5                  # seconds between requests: about 100 a minute of Prime's 500
+    FUT_REST = 60                  # between rounds
+
+    def buildup(self):
+        """The Futures Build-up panel. Display only. The page asking keeps the collector going."""
+        f, doc = self.fut, {"at": None, "rows": [], "error": None, "total": 0, "done": 0}
+        if self.demo:
+            return dict(doc, error="Not in the demo: the replay has no futures data.")
+        if fyers.plan_name() != "prime":
+            return dict(doc, error="Needs the FYERS Prime plan: FYERS gives futures open interest one contract at a "
+                                   "time, about 400 requests a round.")
+        if not fyers.load_token():
+            return dict(doc, error="Log in to FYERS to see this. No other source has it.")
+        f["asked"] = time.time()
+        with self.market_lock:
+            if not (f["thread"] and f["thread"].is_alive()):
+                f["thread"] = threading.Thread(target=self._fut_loop, daemon=True)
+                f["thread"].start()
+        nearest = min((c[0][1] for c in f["contracts"].values()), default=None)
+        expiry = nearest and (flat_mod.EPOCH + datetime.timedelta(seconds=nearest) + IST).date()
+        self.panel("buildup", "error" if f["error"] and not f["read"] else "fyers")
+        return dict(doc, rows=market_mod.buildup(f["contracts"], dict(f["read"])), at=f["round_at"], error=None,
+                    note=f["error"], total=len(f["contracts"]), done=f["done"], round=f["round"],
+                    waiting=bool((self.scan_job or {}).get("running")),
+                    expiry_days=(expiry - self.clock.ist().date()).days if expiry else None)
+
+    def _fut_contracts(self):
+        """Today's stock futures from FYERS' own symbol list, downloaded once a day."""
+        f, today = self.fut, self.clock.ist().date().isoformat()
+        if f["day"] == today and f["contracts"]:
+            return True
+        path = os.path.join("trader", "state", "futures.json")
+        saved = read_json(path, {}) or {}
+        if saved.get("day") != today:
+            got = market_mod.contracts_from(self.fetch_text("https://public.fyers.in/sym_details/NSE_FO.csv"), time.time())
+            if not got:
+                raise OSError("FYERS' futures list came back empty")
+            saved = {"day": today, "contracts": got}
+            ticket_mod.write_json(path, saved)
+        f.update(contracts=saved["contracts"], day=today, read={}, round=0, round_at=None)
+        return True
+
+    def _fut_loop(self):
+        """Reads every contract, slowly, again and again while the page is open and the market is.
+        It steps aside for a scan. After the close one round is enough."""
+        f = self.fut
+        while time.time() - f["asked"] < 90:
+            try:
+                self._fut_contracts()
+                mins = self.clock.ist().hour * 60 + self.clock.ist().minute
+                if f["round"] and not 555 <= mins < 935:
+                    fut_sleep(5)
+                    continue
+                self._fut_round()
+                rest = self.FUT_REST
+            except (fyers.FyersError, OSError) as e:
+                f["error"] = "FYERS: %s. Trying again in 5 minutes." % str(e).replace("FYERS: ", "")
+                self.note("buildup", f["error"])
+                rest = 300
+            until = time.time() + rest
+            while time.time() < until and time.time() - f["asked"] < 90:
+                fut_sleep(1)
+
+    def _fut_round(self):
+        f, failed = self.fut, 0
+        f["done"] = 0
+        for sym, cs in f["contracts"].items():
+            got = {}
+            for t, _ in cs:
+                while (self.scan_job or {}).get("running"):
+                    fut_sleep(1)
+                if time.time() - f["asked"] >= 90:
+                    return                                   # nobody is looking any more
+                try:
+                    got[t] = fyers.future_oi(t)
+                    failed = 0
+                except fyers.FyersError as e:
+                    failed += 1
+                    if failed >= 5 or "limit" in str(e).lower() or "token" in str(e).lower():
+                        raise                                # not one odd contract: stop asking
+                fut_sleep(self.FUT_GAP)
+            if len(got) == len(cs):                          # a stock's contracts together, never two rounds mixed
+                f["read"].update(got)
+            f["done"] += 1
+        f["round"] += 1
+        f["round_at"], f["error"] = self.clock.ist().strftime("%H:%M"), None
+
     def nifty_oi(self):
         """Nifty options' open interest from FYERS, about once a minute; the last reading if it fails."""
         c, now = self.oi, time.time()
@@ -1430,6 +1524,8 @@ class Handler(BaseHTTPRequestHandler):
             if u.path == "/api/news":
                 syms = [s for s in q.get("symbols", "").split(",") if s]
                 return self._send(200, app.news(syms))
+            if u.path == "/api/buildup":
+                return self._send(200, app.buildup())
             if u.path == "/api/market":
                 return self._send(200, app.market())
             if u.path == "/api/backtest":

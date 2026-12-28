@@ -521,7 +521,7 @@ class App:
             "plan": fyers.plan_name(), "panels": dict(self.panels),
             "fyers_only": (not self.demo) and fyers.fyers_only(),
             "bulk_quotes": fyers.bulk_quotes_ok(),
-            "every": self.every(),
+            "every": self.every(), "review_days": self.review_days(),
         }
 
     # ------------------------------------------------ market data
@@ -708,7 +708,27 @@ class App:
                 data = None
         return {"code": p.returncode, "data": data, "text": out, "error": "\n".join(err)}
 
-    def scan_args(self, scope, say):
+    def market_over(self):
+        """True when there is no live session to scan: after the close, a weekend or a holiday."""
+        now = self.clock.ist()
+        s = scan_mod.session(now.date())
+        return not self.demo and (not s or now.time() >= s[1])
+
+    def review_days(self):
+        if self.demo:
+            return [DEMO_DAY.isoformat()]
+        return [d.isoformat() for d in scan_mod.last_sessions(self.clock.utc(), 10)]
+
+    def scan_args(self, scope, say, review=None):
+        """review: None for a live scan, else the finished day to look back at (YYYY-MM-DD)."""
+        extra = []
+        if review:
+            if review not in self.review_days():
+                raise ToolError("%s is not a finished session of the last ten" % review)
+            extra = ["--review"] + ([] if self.demo else ["--date", review])
+        return self._scan_args(scope, say) + extra
+
+    def _scan_args(self, scope, say):
         fav = os.path.join("trader", "favorites.txt")
         if scope == "favorites" and not self.favorites():
             raise ToolError("add symbols to your favourites first")
@@ -728,7 +748,7 @@ class App:
                 raise ToolError("could not download NSE's list: " + (u["error"] or u["text"])[-300:])
         return args + ["--universe", path]
 
-    def scan_start(self, scope):
+    def scan_start(self, scope, review=None):
         """Start a scan in the background; /api/scan/status follows it."""
         with self.lock:
             job = self.scan_job
@@ -742,7 +762,7 @@ class App:
 
         def work():
             try:
-                job["result"] = self.scan(scope, say)
+                job["result"] = self.scan(scope, say, review)
             except Exception as e:
                 job["error"] = str(e)
             finally:
@@ -758,9 +778,12 @@ class App:
         out["elapsed"] = round(time.time() - job["started"], 1) if job.get("started") else None
         return out
 
-    def scan(self, scope="market", say=None):
+    def scan(self, scope="market", say=None, review=None):
+        """A live scan; with no session to scan, a review of the last finished day instead."""
         say = say or (lambda line: None)
-        args = self.scan_args(scope, say)
+        if not review and self.market_over():
+            review = self.review_days()[0]
+        args = self.scan_args(scope, say, review)
         r = self.run_streaming("scan", args, say)   # the scanner picks FYERS or Yahoo by your plan
         if r["data"] is None:
             raise ToolError((r["error"] or r["text"] or "the scan failed")[-500:])
@@ -1568,8 +1591,8 @@ class Handler(BaseHTTPRequestHandler):
         try:
             if u.path == "/api/scan":
                 if b.get("wait"):
-                    return self._send(200, app.scan(b.get("scope", "nifty500")))
-                return self._send(200, app.scan_start(b.get("scope", "nifty500")))
+                    return self._send(200, app.scan(b.get("scope", "nifty500"), review=b.get("review")))
+                return self._send(200, app.scan_start(b.get("scope", "nifty500"), b.get("review")))
             if u.path == "/api/entry":
                 return self._send(200, app.entry(str(b.get("symbol", "")).upper()))
             if u.path == "/api/plan":

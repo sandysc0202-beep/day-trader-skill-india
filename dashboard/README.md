@@ -108,6 +108,22 @@ the stop but shares are left, which FYERS' price protection on market orders
 can cause. Keep the dashboard open while a live trade is on. This has been
 tested against a fake FYERS only: watch the first trade in the FYERS app too.
 
+## Day review
+
+After 3:30 PM, on a weekend or on a holiday there is nothing live to scan, so
+**SCAN** looks back at the last finished day instead. **REVIEW DAY** does the
+same for any of the last ten sessions, at any time. The list is what you chose
+next to SCAN: the Nifty 500, the whole market or your favourites.
+
+It shows every breakout of that day up to your last entry time, its score, and
+how the plan would have ended it: target, stop or closed at flat-by, in R after
+slippage and charges. The backtest's own rules play each trade. Three averages
+sit on top: all breakouts, those scoring 70 or more, and the first ones your day
+limits would have allowed (marked **FIRST**). Click a row to chart the stock.
+
+It is for learning. Nothing in it can be traded, and one day is a small sample.
+Each review is saved as `trader/review-DATE.json`.
+
 ## Market Now
 
 The panel at the bottom of the page is about the whole market, not one stock.

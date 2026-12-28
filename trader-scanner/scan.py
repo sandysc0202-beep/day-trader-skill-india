@@ -7,6 +7,8 @@
     python3 scan.py daily --symbols RELIANCE,TCS,M&M  # or --watchlist FILE, or --limit 200
     python3 scan.py orb                               # after 9:35 AM IST: opening-range breakouts so far
     python3 scan.py orb --at 10:15 --or-minutes 15    # cut the clock at 10:15 AM IST
+    python3 scan.py orb --review                      # after the close: the whole day's breakouts, and how each ended
+    python3 scan.py orb --review --date 2026-12-24    # the same for an earlier day (up to 30 days back)
     python3 scan.py orb --offline wall5m.json.gz --now "2026-10-19 10:15" --min-price 0
 
 universe  Downloads NSE's list of listed equities (EQUITY_L.csv) and keeps
@@ -41,6 +43,12 @@ orb       Opening-range breakouts, 5-minute bars. The range is the first
           so when it stops short. A chart is usable only when every 5-minute
           bar from 9:15 to the cutoff is there (a missing bar is a halt or no
           trades). Floors: --min-price 20 (last close), --min-volume 0.
+
+          --review looks back at a finished session instead: every breakout
+          up to no_entries_after, and what the plan would have done with it
+          (stop at the range middle, target 2R, flat-by, slippage, charges), by
+          trader-backtest's own rules. It writes trader/review-DATE.json and
+          leaves the watchlist alone: a review is for learning, not trading.
 
 Bars: null closes are dropped, a bar off the 5-minute grid (the live tick,
 like 10:49:45) is dropped, and a bar counts only once it is complete
@@ -616,7 +624,8 @@ def session_bars(series, day, cutoff):
         if et + datetime.timedelta(minutes=BAR_MIN) > cutoff:
             continue  # still in progress at the cutoff
         v = series.get("v")
-        out[et] = {"start": et, "c": float(c),
+        o = series.get("o")
+        out[et] = {"start": et, "c": float(c), "o": None if not o or o[i] is None else float(o[i]),
                    "h": None if not hs or hs[i] is None else float(hs[i]),
                    "l": None if not ls or ls[i] is None else float(ls[i]),
                    "v": (v[i] or 0) if v else 0}
@@ -779,7 +788,7 @@ def orb_window(now_utc, at, or_minutes, until, explicit_day=None):
     else:
         cutoff = now.replace(second=0, microsecond=0)
         if cutoff >= close_dt:
-            raise ScanError("The market closed at %s IST on %s. Replay the session with --at 10:15."
+            raise ScanError("The market closed at %s IST on %s. See the whole day with --review, or replay a moment with --at 10:15."
                             % (clock_label(close_dt), day_label(day)))
     if cutoff < first_close:
         raise ScanError("It is %s IST: the %d-minute opening range runs 9:15 to %s and the first bar after it "
@@ -795,12 +804,24 @@ def orb_window(now_utc, at, or_minutes, until, explicit_day=None):
 
 
 def scan_orb(stage1, symbols, day, cutoff, or_minutes, min_price=0.0, min_volume=0, confirm=None,
-             max_confirm=None, market_pct=None):
+             max_confirm=None, market_pct=None, review=None):
     """stage1 = {SYM: series} with closes (spark or v8). confirm(sym) -> series with highs/lows
     (None = use the stage-1 series). With confirm and max_confirm, only the max_confirm most
     traded candidates (price x volume so far) are confirmed; the rest are counted as unconfirmed.
+    market_pct is the Nifty's move, or a function of the breakout's bar number giving it.
+    review (a dict) is for a finished day: a chart counts up to its first missing bar, as the
+    scan would have seen it that morning, and each hit's whole-day bars are put in the dict.
     Returns (hits, counts, failed {sym: why})."""
     n_range = or_minutes // BAR_MIN
+
+    def ready(s):
+        bars = session_bars(s, day, cutoff)
+        if review is None:
+            return bars, usable(bars, day, cutoff, n_range)
+        k = 0
+        while k < len(bars) and bars[k]["start"] == slot(day, k):
+            k += 1
+        return bars[:k], k > n_range
     counts = {"requested": len(symbols), "fetched": 0, "unusable": 0, "illiquid": 0, "scanned": 0,
               "candidates": 0, "confirmed": 0, "unconfirmed": 0}
     hits, failed, cands = [], {}, []
@@ -809,8 +830,8 @@ def scan_orb(stage1, symbols, day, cutoff, or_minutes, min_price=0.0, min_volume
         if not s:
             continue
         counts["fetched"] += 1
-        bars = session_bars(s, day, cutoff)
-        if not usable(bars, day, cutoff, n_range):
+        bars, ok = ready(s)
+        if not ok:
             counts["unusable"] += 1
             continue
         vol = sum(b["v"] for b in bars) if s.get("v") else (s.get("meta") or {}).get("regularMarketVolume") or 0
@@ -826,22 +847,25 @@ def scan_orb(stage1, symbols, day, cutoff, or_minutes, min_price=0.0, min_volume
         counts["unconfirmed"] = len(cands) - max_confirm
         cands = cands[:max_confirm]
     for sym, bars, _ in cands:
-        full = bars
+        full, s2 = bars, stage1[sym]
         if confirm is not None:
             try:
                 s2 = confirm(sym)
             except ScanError as e:
                 failed[sym] = str(e)
                 continue
-            full = session_bars(s2, day, cutoff)
-            if not usable(full, day, cutoff, n_range):
+            full, ok = ready(s2)
+            if not ok:
                 failed[sym] = "the v8 chart has a missing bar"
                 continue
         counts["confirmed"] += 1
         h = orb_hit(full, n_range)
         if h:
             prior = earlier_sessions(stage1.get(sym) or {}, day)
-            sc, why, parts = score_breakout(full, n_range, h["bar_index"], prior, market_pct)
+            mp = market_pct(h["bar_index"]) if callable(market_pct) else market_pct
+            sc, why, parts = score_breakout(full, n_range, h["bar_index"], prior, mp)
+            if review is not None:
+                review[sym] = session_bars(s2, day, cutoff)
             h.update(score=sc, reason=why, score_parts=parts)
             hits.append(dict({"symbol": sym, "setups": ["orb"]}, **h))
     hits.sort(key=lambda x: (x["_t"], x["symbol"]))
@@ -1033,7 +1057,7 @@ def fyers_orb_bars(fy, symbols, rng, live, a):
              % ("{:,}".format(len(keep)), workers, fy.plan()["per_minute"]))
     try:
         # "5d": the same one request per stock also brings the earlier days the score reads
-        got, failed = fy.charts(keep, "5d", "%dm" % BAR_MIN, quote_map=q, workers=workers,
+        got, failed = fy.charts(keep, getattr(a, "_chart_range", "5d"), "%dm" % BAR_MIN, quote_map=q, workers=workers,
                                 progress=lambda n, t: progress(a, "  stage 2: %d of %d charts" % (n, t)))
     except fy.FyersError as e:
         raise ScanError("FYERS: %s" % e)
@@ -1127,7 +1151,179 @@ def _n(x):
     return str(int(x)) if x == int(x) else "%.2f" % x
 
 
+def last_sessions(now_utc, n=1):
+    """The last n finished sessions, newest first: today counts once it has closed."""
+    now = to_ist(now_utc)
+    out, d = [], now.date()
+    while len(out) < n:
+        s = session(d)
+        if s and now >= datetime.datetime.combine(d, s[1]):
+            out.append(d)
+        d -= datetime.timedelta(days=1)
+    return out
+
+
+def backtest_module():
+    """trader-backtest/backtest.py next door, whose simulate_day plays a trade out. None without it."""
+    import importlib.util
+    path = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "trader-backtest", "backtest.py")
+    if not os.path.isfile(path):
+        return None
+    spec = importlib.util.spec_from_file_location("scan_backtest", path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def tally(rows):
+    """How a set of finished trades did, after charges."""
+    if not rows:
+        return {"trades": 0}
+    ends = {k: sum(r["outcome"] == k for r in rows) for k in ("target", "stop", "trail", "flat")}
+    wins = sum(r["net"] > 0 for r in rows)
+    return dict(ends, trades=len(rows), wins=wins, win_rate=round(100.0 * wins / len(rows), 1),
+                avg_r=round(sum(r["r_net"] for r in rows) / len(rows), 2), net=round(sum(r["net"] for r in rows), 2))
+
+
+def play_out(hits, bars_of, day, a, raw_cfg):
+    """Adds to each hit what the plan would have done with it, and returns the day's summary.
+    The rules are trader-backtest's: buy at the breakout's close, stop at the range middle,
+    target 2R, flat-by, slippage and FYERS' charges."""
+    bt = backtest_module()
+    if bt is None:
+        return {"note": "install trader-backtest next to trader-scanner to see how each breakout ended"}
+    cfg = bt.load_config(a.config)
+    rules = {"or_minutes": a.or_minutes, "stop": "or-mid", "target_r": 2.0, "slippage": 0.0002, "min_volume_x": None,
+             "prime": str(raw_cfg.get("fyers_plan") or "").lower() == "prime", "trail": bool(raw_cfg.get("trailing_stop"))}
+    flat = bt.minutes(bt.hhmm(cfg["flat_by"], "flat_by"))
+    done = []
+    for h in hits:
+        bars = [dict(b, m=b["start"].hour * 60 + b["start"].minute) for b in bars_of[h["symbol"]]
+                if None not in (b["o"], b["h"], b["l"])]
+        t = bt.simulate_day(h["symbol"], day, bars, cfg, rules)
+        if "skip" in t:
+            h["result"] = {"outcome": None, "why": t["skip"]}
+            continue
+        keys = ("entry", "stop", "target", "qty", "exit", "exit_time", "outcome", "net", "r_net", "minutes")
+        h["result"] = {k: t[k] for k in keys}
+        if t["outcome"] == "flat" and bt.minutes(bt.hhmm(t["exit_time"], "exit")) < flat - 30:
+            h["result"].update(outcome=None, why="its bars end at %s" % t["exit_time"])
+            continue
+        done.append(t)
+    cut = sum("bars end" in (h["result"].get("why") or "") for h in hits)
+    if cut > 0.2 * len(hits):
+        # only the quick stops and targets are finished: an average of those would mislead
+        for h in hits:
+            h["result"]["taken"] = False
+        return {"note": "The data ends early for %d of %d breakouts, so there are no averages for this day."
+                        % (cut, len(hits)), "target_r": 2.0, "flat_by": cfg["flat_by"], "trail": rules["trail"]}
+    taken, _ = bt.pick_trades({day: done}, cfg)
+    names = {t["symbol"] for t in taken}
+    for h in hits:
+        h["result"]["taken"] = h["symbol"] in names
+    scores = {h["symbol"]: h["score"] for h in hits}
+    return {"all": tally(done), "high_score": tally([t for t in done if (scores[t["symbol"]] or 0) >= 70]),
+            "limits": tally(taken), "max_trades_per_day": int(cfg["max_trades_per_day"]), "trail": rules["trail"],
+            "target_r": 2.0, "flat_by": cfg["flat_by"], "unfinished": len(hits) - len(done)}
+
+
+def cmd_review(a):
+    """The breakouts of a finished session, and how each would have ended."""
+    t0 = time.time()
+    now = parse_now(a.now)
+    cfg = read_config(a.config)
+    until = parse_hhmm(a.until or cfg.get("no_entries_after") or "14:45", "--until")
+    data = failed = offline_syms = None
+    if a.offline:
+        data, failed = load_offline(a.offline)
+        offline_syms = sorted(set(data) | set(failed))
+        day = max(ts_to_ist(s["t"][-1]).date() for s in data.values() if s["t"])
+    else:
+        day = last_sessions(now)[0]
+    if a.date:
+        try:
+            day = datetime.date.fromisoformat(a.date)
+        except ValueError:
+            raise ScanError("--date wants YYYY-MM-DD, not %r" % a.date)
+    s = session(day)
+    if not s:
+        raise ScanError("No session on %s (%s)." % (day_label(day), trading_day(day)[1]))
+    cutoff = datetime.datetime.combine(day, s[1])
+    today = to_ist(now).date()
+    if not a.offline:
+        if to_ist(now) < cutoff:
+            raise ScanError("%s has not closed yet: a review needs the whole day. Run it after %s."
+                            % (day_label(day), clock_label(cutoff)))
+        if (today - day).days > 30:
+            raise ScanError("--review goes back 30 days; use trader-backtest for older ones.")
+    symbols = read_symbols(a, offline_syms)
+    source = pick_source(symbols, a)
+    confirm, market = None, None
+    if not a.offline:
+        back = sum(1 for i in range((today - day).days) if session(today - datetime.timedelta(days=i)))
+        if source == "fyers":
+            fy = fyers_bridge()
+            a._chart_range = "%dd" % (back + 5)              # that day and the four before it
+            data, failed = fyers_orb_bars(fy, symbols, a._chart_range, day == today, a)
+            try:                                             # the Nifty as it stood at each breakout, not at the close
+                got, _ = fy.charts([NIFTY], a._chart_range, "%dm" % BAR_MIN, quote_map={"NIFTY50-INDEX": {}})
+                nb = session_bars(series_from_result(got[NIFTY]), day, cutoff) if NIFTY in got else []
+                if nb and nb[0]["o"]:
+                    by_slot = {b["start"]: round(100.0 * (b["c"] / nb[0]["o"] - 1), 2) for b in nb}
+
+                    def market(k):
+                        return by_slot.get(slot(day, k))
+            except fy.FyersError as e:
+                progress(a, "Nifty 50: %s (the score counts it half)" % e)
+        else:
+            rng = "5d" if back < 5 else "1mo"
+            progress(a, "Stage 1: 5-minute closes for %s symbols..." % "{:,}".format(len(symbols)))
+            data, failed = fetch_spark(symbols, rng, "%dm" % BAR_MIN, a.pause, a)
+
+            def confirm(sym):
+                if a.pause:
+                    SLEEP(a.pause)
+                return parse_chart(yahoo_get(chart_path(sym, rng, "%dm" % BAR_MIN)), sym)
+    bars_of = {}
+    hits, counts, failed2 = scan_orb(data, symbols, day, cutoff, a.or_minutes, a.min_price, a.min_volume, confirm,
+                                     a.max_confirm, market_pct=market, review=bars_of)
+    late = [h for h in hits if (slot(day, h["bar_index"] + 1)).time() > until]
+    hits = [h for h in hits if h not in late]
+    summary = play_out(hits, bars_of, day, a, cfg)
+    failed = dict(failed or {}, **failed2)
+    doc = {"created_by": "trader-scanner", "created_at": now.strftime("%Y-%m-%dT%H:%M:%SZ"), "mode": "orb-review",
+           "day": day.isoformat(), "as_of": "%s, the whole day" % day.isoformat(), "universe": len(symbols),
+           "scanned": counts["scanned"], "failed": len([x for x in symbols if x in failed]),
+           "unconfirmed": counts["unconfirmed"], "source": source, "late": len(late), "summary": summary, "hits": hits,
+           "note": "A finished day, for learning. Not a list to buy, and not a forecast."}
+    if not a.no_write:
+        write_json(a.out or os.path.join("trader", "review-%s.json" % day.isoformat()), doc)
+    if a.json:
+        print(json.dumps(dict(doc, counts=counts, seconds=round(time.time() - t0, 1)), indent=2))
+        return 0 if hits else 1
+    print("Review of %s: %d breakouts by %s in %s charts (%s)." % (
+        day_label(day), len(hits), until.strftime("%H:%M"), "{:,}".format(counts["scanned"]), source))
+    for name, k in (("All breakouts", "all"), ("Score 70 or more", "high_score"), ("The first ones your day limits allow", "limits")):
+        t = summary.get(k)
+        if t and t["trades"]:
+            print("  %s: %d trades, %d won (%.0f%%), %+.2fR each after charges; %d target, %d stop, %d trailed, %d flat"
+                  % (name, t["trades"], t["wins"], t["win_rate"], t["avg_r"], t["target"], t["stop"], t["trail"], t["flat"]))
+    if summary.get("note"):
+        print("  " + summary["note"])
+    for h in sorted(hits, key=lambda x: -(x["score"] or 0))[:a.show]:
+        r = h.get("result") or {}
+        print("  %8s  %-12s score %3s  %s" % (h["at"], h["symbol"], h["score"], (
+            "%s at %s, %+.2fR" % (r["outcome"], r["exit_time"], r["r_net"])) if r.get("outcome") else r.get("why", "")))
+    print(doc["note"])
+    return 0 if hits else 1
+
+
 def cmd_orb(a):
+    if a.review:
+        return cmd_review(a)
+    if a.date:
+        raise ScanError("--date goes with --review.")
+    a.out = a.out or "trader/watchlist.json"
     t0 = time.time()
     now = parse_now(a.now)
     at = parse_hhmm(a.at) if a.at else None
@@ -1254,6 +1450,10 @@ def main(argv=None):
     common(p, 20.0, 500000)
     p = sub.add_parser("orb", help="opening-range breakouts so far today")
     common(p, 20.0, 0)
+    p.set_defaults(out=None)             # the watchlist, or review-DATE.json with --review
+    p.add_argument("--review", action="store_true",
+                   help="a finished day: every breakout and how the plan would have ended it")
+    p.add_argument("--date", help="with --review: YYYY-MM-DD, up to 30 days back (default: the last finished session)")
     p.add_argument("--or-minutes", type=int, default=15)
     p.add_argument("--max-confirm", type=int, default=MAX_CONFIRM,
                    help="v8 charts to fetch in stage 2, most traded first (%d; 0 = all)" % MAX_CONFIRM)

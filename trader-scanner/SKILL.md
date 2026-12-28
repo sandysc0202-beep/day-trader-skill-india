@@ -149,6 +149,20 @@ expired setup) it prints one plain line and writes nothing. A stock that hits
 its circuit (price band) limit stops trading, so its chart has gaps and is
 left out as unusable.
 
+## Reviewing a finished day
+
+`scan.py orb --review` (after 3:30 PM, or on a weekend for the last session;
+`--date YYYY-MM-DD` for a day up to 30 days back) lists every breakout of that
+day up to `no_entries_after`, and what the plan would have done with each:
+target, stop or flat-by, in R after slippage and charges. The trade is played
+by trader-backtest's own `simulate_day`, so the two agree. The score is what
+the scan would have shown at the breakout, with the Nifty as it stood then.
+
+It sums up three groups: all breakouts, those scoring 70 or more, and the first
+ones your day limits would have allowed. It writes `trader/review-DATE.json`
+and never touches the watchlist. One day is a small sample: say so, and use
+trader-backtest for a verdict on the rules.
+
 ## Data and limits
 
 - Yahoo's chart and spark endpoints are free, unofficial and can lag. Bars are
@@ -167,8 +181,7 @@ left out as unusable.
   says so.
 - Partial results are said as partial: "Fetched 1,980 of 2,050 charts (70
   failed or had no data)". Never round a partial scan up to "the whole market".
-- NSE's 2026 trading holidays are in the calendar (NSE has no half days). Add
-  2027's when NSE publishes them in December.
+- NSE's 2026 and 2027 trading holidays are in the calendar (no half days).
 
 ## Steps
 

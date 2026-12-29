@@ -1074,6 +1074,12 @@ def pick_source(symbols, a):
     if not fy:
         return "yahoo"
     if len(symbols) > fy.scan_limit():
+        demoted = getattr(fy, "not_prime", lambda: None)()
+        if demoted and fy.fyers_only():
+            raise ScanError("FYERS is giving this login its Standard plan's limits today, not Prime's, so a scan this "
+                            "big cannot run on FYERS. Check Prime at https://fyers.in/web/profile/prime, then log in to "
+                            "FYERS again. Until then scan up to %d symbols (your favourites), or allow Yahoo as the "
+                            "backup." % fy.scan_limit())
         if fy.fyers_only():
             raise ScanError("FYERS only is on, and FYERS' standard plan allows 50 data calls a minute: scan up to "
                             "%d symbols (your favourites, --symbols or --watchlist), or switch the plan to Prime "

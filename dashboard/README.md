@@ -144,7 +144,7 @@ read it.
 **FROM OPEN / FROM YESTERDAY** switches what every move is measured from. Each
 scanner hit shows its sector and that sector's move; a stock outside the Nifty
 500 shows none. It refreshes every 15 seconds on Prime with bulk quotes, every
-minute without them, every 3 minutes on the standard plan and every 5 on Yahoo
+minute without them, every 5 minutes on the standard plan and every 5 on Yahoo
 (which has no opening prices, so only FROM YESTERDAY works). During a live
 session one line every five minutes goes to `trader/market-log.jsonl` on your
 computer, so you can test later whether green sectors helped.

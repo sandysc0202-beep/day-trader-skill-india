@@ -8,6 +8,7 @@ import os
 import shutil
 import tempfile
 import unittest
+import urllib.error
 import urllib.parse
 
 from _load import load
@@ -198,6 +199,125 @@ class Basics(Base):
         with open(fy.PACE_FILE, "w") as fh:                                   # yesterday's count is gone
             json.dump({"day": "2000-01-01", "count": 4800, "calls": []}, fh)
         fy._pace()
+
+
+class Limits(Base):
+    """FYERS answers "too many requests": wait, go slower, and never race into the day's block."""
+
+    def setUp(self):
+        Base.setUp(self)
+        self.token(fy.token_day(fy.ist_now()))
+        with open(fy.APP_CONFIG, "w") as fh:
+            json.dump({"fyers_plan": "prime"}, fh)
+        self.slept, self.answers, self.now = [], [], [fy.time.time()]
+        self.real_time = fy.time
+
+        class Clock:
+            time = staticmethod(lambda: self.now[0])
+        fy.time = Clock
+
+        def sleep(s):
+            self.slept.append(s)
+            self.now[0] += s
+        fy.SLEEP = sleep
+
+        def answer(req, timeout=20):
+            if self.answers:
+                code, status, after = self.answers.pop(0)
+                self.fake.calls.append((req.get_method(), req.full_url, {}))
+                raise urllib.error.HTTPError(req.full_url, status, "x", {"Retry-After": after} if after else {},
+                                             io.BytesIO(json.dumps({"s": "error", "code": code, "message":
+                                                                    "You've reached your API request limit."}).encode()))
+            return self.fake(req, timeout)
+        fy._urlopen = answer
+
+    def tearDown(self):
+        fy.time = self.real_time
+        Base.tearDown(self)
+
+    def bars(self):
+        return fy.history("RELIANCE", "5", datetime.date(2026, 10, 21), datetime.date(2026, 10, 21))
+
+    def test_429_waits_as_long_as_fyers_asks_and_carries_on(self):
+        self.answers = [(-429, 429, "7")]
+        self.assertTrue(self.bars())
+        self.assertGreaterEqual(sum(self.slept), 6.9)
+        self.assertEqual(fy.plan_name(), "prime")
+        with open(fy.PACE_FILE) as fh:
+            self.assertEqual(json.load(fh)["over"], 1)
+        minute = [self.now[0] - 30] * 292                         # 65% of 450 for the rest of the day
+        with open(fy.PACE_FILE, "w") as fh:
+            json.dump({"day": fy.ist_now().date().isoformat(), "count": 1, "calls": minute, "over": 1}, fh)
+        del self.slept[:]
+        fy._pace()
+        self.assertGreater(sum(self.slept), 25)
+
+    def test_it_gives_up_after_three(self):
+        self.answers = [(-429, 429, "2")] * 9
+        with self.assertRaises(fy.FyersError):
+            self.bars()
+        self.assertEqual(len(self.answers), 6)
+
+    def test_a_long_block_is_an_error_for_every_tool_not_a_long_sleep(self):
+        self.answers = [(-429, 429, "18000")]
+        with self.assertRaises(fy.FyersError):
+            self.bars()
+        n = len(self.fake.calls)
+        with self.assertRaises(fy.FyersError) as e:
+            self.bars()
+        self.assertIn("asks again in", str(e.exception))
+        self.assertEqual((len(self.fake.calls), self.slept), (n, []))        # nothing more was sent
+
+    def test_360_means_fyers_does_not_see_prime(self):
+        self.answers = [(-360, 429, None)]
+        with self.assertRaises(fy.FyersError) as e:
+            self.bars()
+        self.assertIn("Standard plan's limit", str(e.exception))
+        self.assertEqual((fy.plan_name(), fy.configured_plan(), fy.scan_limit()), ("standard", "prime", 40))
+        self.assertTrue(fy.not_prime())
+        with open(fy.TOKEN) as fh:
+            tok = json.load(fh)
+        with open(fy.TOKEN, "w") as fh:                                       # a new login gets a fresh try
+            json.dump(dict(tok, access_token="new"), fh)
+        self.assertEqual(fy.plan_name(), "prime")
+
+    def test_360_on_a_real_standard_plan_is_an_ordinary_wait(self):
+        with open(fy.APP_CONFIG, "w") as fh:
+            json.dump({"fyers_plan": "standard"}, fh)
+        self.answers = [(-360, 429, "3")]
+        self.assertTrue(self.bars())
+        self.assertIsNone(fy.not_prime())
+
+    def test_an_order_is_never_sent_twice(self):
+        self.answers = [(-429, 429, "1")] * 3
+        with self.assertRaises(fy.FyersError):
+            fy.place_order({"symbol": "NSE:INFY-EQ", "qty": 1})
+        self.assertEqual(len(self.answers), 2)
+
+    def test_prime_calls_are_spread_out(self):
+        t0 = self.now[0]
+        times = []
+        for _ in range(20):
+            fy._pace()
+            times.append(self.now[0] - t0)
+        self.assertGreater(min(b - a for a, b in zip(times, times[1:])), 0.1)
+        self.assertLess(times[-1], 3)
+
+    def test_the_scanner_says_what_is_wrong(self):
+        self.answers = [(-360, 429, None)]
+        with self.assertRaises(fy.FyersError):
+            self.bars()
+
+        class A:
+            offline, json, quiet = None, True, True
+        real, scan.fyers_bridge = scan.fyers_bridge, lambda: fy
+        real_only, fy.fyers_only = fy.fyers_only, lambda: True
+        try:
+            with self.assertRaises(scan.ScanError) as e:
+                scan.pick_source(["S%d" % i for i in range(500)], A)
+        finally:
+            scan.fyers_bridge, fy.fyers_only = real, real_only
+        self.assertIn("not Prime's", str(e.exception))
 
 
 class Bridge(Base):

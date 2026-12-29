@@ -265,7 +265,34 @@ PLANS = {
 }
 
 
+PLAN_SEEN = os.path.join("trader", "state", "fyers_plan_seen.json")
+STANDARD_CODE = -360       # FYERS' error list: "A Standard plan user exceeded the API rate limit"
+
+
+def _token_mark():
+    """A short fingerprint of today's login, so a new login is given a fresh try."""
+    tok = (_read(TOKEN) or {}).get("access_token") or ""
+    return hashlib.sha256(tok.encode("utf-8")).hexdigest()[:12]
+
+
+def not_prime():
+    """What FYERS said today when it treated this login as Standard although Prime is set, or None.
+    Forgotten the next day and at a new login."""
+    if configured_plan() != "prime":
+        return None
+    doc = _read(PLAN_SEEN) or {}
+    if doc.get("day") == ist_now().date().isoformat() and doc.get("login") == _token_mark():
+        return doc.get("why") or "code %d" % STANDARD_CODE
+    return None
+
+
 def plan_name():
+    """The plan whose limits apply now: the one you set, but Standard once FYERS has answered with
+    its Standard-plan limit error. Going on at Prime speed would get the API blocked for the day."""
+    return "standard" if not_prime() else configured_plan()
+
+
+def configured_plan():
     """"standard" or "prime": FYERS_PLAN, else "fyers_plan" in trader/config.json, else standard."""
     name = (os.environ.get("FYERS_PLAN") or (_read(APP_CONFIG) or {}).get("fyers_plan") or "standard")
     name = str(name).strip().lower()
@@ -282,7 +309,9 @@ def scan_limit():
 
 
 def _wait(calls, now, per_minute=None, per_second=None):
-    """Seconds to wait before one more call, given the wall-clock times of recent calls."""
+    """Seconds to wait before one more call, given the wall-clock times of recent calls. Under a
+    second's limit the calls are also spread out: nine sent together can reach FYERS bunched up with
+    the next nine and count as more than its limit."""
     p = plan()
     per_minute = per_minute or p["per_minute"]
     per_second = per_second or p["per_second"]
@@ -293,6 +322,8 @@ def _wait(calls, now, per_minute=None, per_second=None):
     recent = [t for t in calls if now - t < 1]
     if len(recent) >= per_second:
         wait = max(wait, 1 - (now - recent[-per_second]) + 0.05)
+    if calls and per_second >= 9:
+        wait = max(wait, 1.0 / per_second - (now - calls[-1]))
     return wait, calls
 
 
@@ -356,23 +387,84 @@ def _pace():
             if count >= plan()["per_day"]:
                 raise FyersError("FYERS' daily data limit for your %s plan is used up (%s calls today): "
                                  "Yahoo until tomorrow" % (plan_name(), "{:,}".format(count)))
-            wait, calls = _wait(calls, time.time())
+            hold = float(doc.get("hold") or 0) - time.time()
+            if hold > LONG_HOLD:
+                raise FyersError("FYERS has stopped answering data requests over its limit; the app asks again in "
+                                 "%d minutes" % (hold // 60 + 1))
+            if hold > 0:
+                SLEEP(hold)
+            # after a limit error, go slower for the rest of the day: a fourth minute over blocks the API
+            slow = int(plan()["per_minute"] * 0.65) if doc.get("over") and doc.get("day") == day else None
+            wait, calls = _wait(calls, time.time(), per_minute=slow)
             if wait > 0:
                 SLEEP(wait)
             calls.append(time.time())
             _calls[:] = calls
             tmp = PACE_FILE + ".tmp"
             with open(tmp, "w", encoding="utf-8") as fh:
-                json.dump({"day": day, "count": count + 1, "plan": plan_name(), "calls": calls}, fh)
+                json.dump({"day": day, "count": count + 1, "plan": plan_name(), "calls": calls,
+                           "over": int(doc.get("over") or 0) if doc.get("day") == day else 0}, fh)
             replace_file(tmp, PACE_FILE)
         finally:
             _unlock(lock)
 
 
+LONG_HOLD = 90             # seconds: a shorter wait is waited out, a longer one is an error
+
+
+def _over_limit(seconds):
+    """FYERS said a data limit was passed: every tool waits this long before its next data call."""
+    if not os.path.isdir(os.path.dirname(PACE_FILE)):
+        SLEEP(min(seconds, LONG_HOLD))
+        return
+    with open(PACE_FILE + ".lock", "a+") as lock:
+        _lock(lock)
+        try:
+            doc = _read(PACE_FILE)
+            doc = doc if isinstance(doc, dict) else {}
+            day = ist_now().date().isoformat()
+            if doc.get("day") != day:
+                doc = {"day": day, "count": 0, "calls": []}
+            until = time.time() + seconds
+            if until > float(doc.get("hold") or 0) + 5:         # calls sent together count once
+                doc["over"] = int(doc.get("over") or 0) + 1
+                doc["hold"] = until
+            _write(PACE_FILE, doc)
+        finally:
+            _unlock(lock)
+
+
+class LimitError(FyersError):
+    """FYERS refused a data call over a rate limit. wait: seconds it asked for."""
+    wait = 61.0
+
+
 def request(method, url, body=None, auth=None, data_call=False, timeout=20):
-    """One FYERS call -> parsed JSON. Raises FyersError with FYERS' own message."""
+    """One FYERS call -> parsed JSON. Raises FyersError with FYERS' own message.
+    A data call refused for the rate limit waits as long as FYERS asks and is tried again, twice at
+    most. Orders are never repeated."""
+    for left in (2, 1, 0):
+        try:
+            return _request(method, url, body, auth, data_call, timeout)
+        except LimitError as e:
+            if not data_call:
+                raise
+            if e.standard and configured_plan() == "prime":
+                if os.path.isdir(os.path.dirname(PLAN_SEEN)):
+                    _write(PLAN_SEEN, {"day": ist_now().date().isoformat(), "login": _token_mark(), "why": str(e)})
+                _over_limit(e.wait)
+                raise FyersError("FYERS is giving this login its Standard plan's limit (50 calls a minute), not "
+                                 "Prime's: %s The app now keeps to Standard speed until you log in to FYERS again. "
+                                 "Check that Prime is active: https://fyers.in/web/profile/prime" % e)
+            _over_limit(e.wait)
+            if not left or e.wait > LONG_HOLD:
+                raise
+
+
+def _request(method, url, body=None, auth=None, data_call=False, timeout=20):
     if data_call:
         _pace()
+    retry_after = None
     headers = {"User-Agent": UA, "Accept": "application/json"}
     if auth:
         headers["Authorization"] = auth
@@ -389,6 +481,9 @@ def request(method, url, body=None, auth=None, data_call=False, timeout=20):
             text = e.read().decode("utf-8", "replace")
         finally:
             e.close()
+        retry_after = (e.headers or {}).get("Retry-After")
+        if e.code == 429 and not text.strip().startswith("{"):
+            text = json.dumps({"s": "error", "code": -429, "message": "too many requests"})
         if not text.strip().startswith("{"):
             raise FyersError("FYERS answered HTTP %d for %s" % (e.code, url.split("?")[0]))
     except (urllib.error.URLError, OSError, http.client.HTTPException) as e:
@@ -404,8 +499,14 @@ def request(method, url, body=None, auth=None, data_call=False, timeout=20):
         msg = doc.get("message") or "error"
         if code in (-8, -15, -16, -17):
             msg += " (the token is invalid or expired: run fyers_api.py login)"
-        if code == 429 or code == -429:
-            msg += " (rate limit: wait a minute; three minutes over blocks the API for the day)"
+        if code in (429, -429, STANDARD_CODE):
+            err = LimitError("FYERS: %s [code %s]" % (msg, code))
+            err.standard = code == STANDARD_CODE
+            try:
+                err.wait = max(1.0, float(retry_after))
+            except (TypeError, ValueError):
+                pass
+            raise err
         raise FyersError("FYERS: %s [code %s]" % (msg, code))
     return doc
 

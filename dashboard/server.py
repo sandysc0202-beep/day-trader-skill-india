@@ -518,7 +518,8 @@ class App:
                                                "flat_by", "min_reward_risk", "paper", "broker", "fyers_plan",
                                                "trailing_stop")},
             "favorites": self.favorites(), "workdir": self.workdir,
-            "plan": fyers.plan_name(), "panels": dict(self.panels),
+            "plan": fyers.plan_name(), "plan_set": fyers.configured_plan(),
+            "not_prime": None if self.demo else fyers.not_prime(), "panels": dict(self.panels),
             "fyers_only": (not self.demo) and fyers.fyers_only(),
             "bulk_quotes": fyers.bulk_quotes_ok(),
             "every": self.every(), "review_days": self.review_days(),
@@ -661,7 +662,7 @@ class App:
             return {"stream": 10.0, "quotes": 10, "chart": 20, "sparks": 10}
         if fyers.plan_name() == "prime":
             return {"stream": 1.5, "quotes": 1, "chart": 5, "sparks": 60}
-        return {"stream": 3.0, "quotes": 3, "chart": 20, "sparks": 300}
+        return {"stream": 10.0, "quotes": 10, "chart": 30, "sparks": 600}    # 5,000 calls a day in all
 
     def panel(self, name, src):
         self.panels[name] = src
@@ -989,7 +990,7 @@ class App:
         if self.source() != "fyers":
             return 300
         if fyers.plan_name() != "prime":
-            return 180
+            return 300
         return 15 if fyers.bulk_quotes_ok() else 60
 
     def market(self):
@@ -1062,6 +1063,9 @@ class App:
         f, doc = self.fut, {"at": None, "rows": [], "error": None, "total": 0, "done": 0}
         if self.demo:
             return dict(doc, error="Not in the demo: the replay has no futures data.")
+        if fyers.not_prime():
+            return dict(doc, error="Paused: FYERS is giving this login its Standard plan's limits today, and this panel "
+                                   "needs Prime's. Check Prime in FYERS, then log in again.")
         if fyers.plan_name() != "prime":
             return dict(doc, error="Needs the FYERS Prime plan: FYERS gives futures open interest one contract at a "
                                    "time, about 400 requests a round.")
@@ -1125,6 +1129,8 @@ class App:
             for t, _ in cs:
                 while (self.scan_job or {}).get("running"):
                     fut_sleep(1)
+                if fyers.plan_name() != "prime":
+                    raise fyers.FyersError("the Standard plan's limits apply now")
                 if time.time() - f["asked"] >= 90:
                     return                                   # nobody is looking any more
                 try:

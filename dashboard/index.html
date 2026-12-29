@@ -379,6 +379,10 @@ footer { position: relative; z-index: 2; text-align: center; color: var(--dim); 
     </div>
   </header>
 
+<div class="demobar" id="primebar" style="display:none" role="status">
+  <span class="chip warn"><span class="dot"></span>NOT ON PRIME</span>
+  <span class="note" style="flex:1;min-width:220px">FYERS is giving this login its Standard plan's limit of 50 calls a minute, not Prime's 500. The app has slowed down so FYERS does not block it for the day. Check that Prime is active in <a href="https://fyers.in/web/profile/prime" target="_blank" rel="noopener">your FYERS profile</a>, then log in to FYERS here again.</span>
+</div>
 <div class="demobar" id="demobar" style="display:none">
   <span class="chip demo"><span class="dot" style="background:var(--violet)"></span>REPLAY</span>
   <button class="sm" id="btnPlay" aria-label="Play or pause the replay">▶</button>
@@ -713,6 +717,7 @@ function renderTop() {
   data.className = "chip " + (st.source === "fyers" ? "ok" : st.source === "demo" ? "" : "warn");
   data.innerHTML = '<span class="dot"></span>' + (st.source === "fyers" ? (st.fyers_only ? "FYERS ONLY" : "FYERS LIVE") + (st.plan === "prime" ? " · PRIME" : "") : st.source === "demo" ? "REPLAY DATA" : "YAHOO · DELAYED");
   if (st.fyers_only && !st.fyers.logged_in) data.className = "chip bad";
+  $("primebar").style.display = st.not_prime ? "flex" : "none";
   renderSources(st);
   const fb = $("btnFyers");
   fb.textContent = st.demo ? "FYERS · DEMO" : st.fyers.logged_in ? "FYERS ✓" : st.fyers.configured ? "FYERS LOGIN" : "CONNECT FYERS";
@@ -1381,8 +1386,8 @@ function fyersModal() {
     <div class="note" style="margin-bottom:10px">1. Create an individual API app at <a href="https://myapi.fyers.in" target="_blank" rel="noopener">myapi.fyers.in</a> with this redirect URL:<br><span class="mono" style="color:var(--text)">${esc(f.redirect)}</span></div>
     <div class="field"><label for="fApp">App ID</label><input id="fApp" value="${esc(f.app_id)}" placeholder="ABCD1234-100"></div>
     <div class="field"><label for="fPlan">FYERS data plan</label><select id="fPlan">
-      <option value="standard" ${S.status.plan !== "prime" ? "selected" : ""}>Standard (free) · 50 calls/min · scans 40 stocks</option>
-      <option value="prime" ${S.status.plan === "prime" ? "selected" : ""}>Prime · 500 calls/min · whole-market scans</option></select></div>
+      <option value="standard" ${S.status.plan_set !== "prime" ? "selected" : ""}>Standard (free) · 50 calls/min · scans 40 stocks</option>
+      <option value="prime" ${S.status.plan_set === "prime" ? "selected" : ""}>Prime · 500 calls/min · whole-market scans</option></select></div>
     <div class="field"><label style="display:flex;gap:8px;align-items:center;text-transform:none;letter-spacing:0;font-size:12.5px;color:var(--text)">
       <input type="checkbox" id="fOnly" ${S.status.fyers_only ? "checked" : ""} style="width:16px;height:16px">
       FYERS only: never fall back to Yahoo's delayed prices</label>

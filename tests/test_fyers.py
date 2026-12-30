@@ -268,11 +268,50 @@ class Limits(Base):
         self.assertIn("asks again in", str(e.exception))
         self.assertEqual((len(self.fake.calls), self.slept), (n, []))        # nothing more was sent
 
-    def test_360_means_fyers_does_not_see_prime(self):
+    def calls(self, minute, today):
+        """This computer's count so far: `minute` calls in the last minute, `today` in all."""
+        with open(fy.PACE_FILE, "w") as fh:
+            json.dump({"day": fy.ist_now().date().isoformat(), "count": today,
+                       "calls": [self.now[0] - 20] * minute}, fh)
+
+    def test_360_after_prime_speed_is_a_busy_minute_not_a_plan(self):
+        self.calls(300, 900)
+        self.answers = [(-360, 429, "5")]
+        self.assertTrue(self.bars())
+        self.assertEqual((fy.plan_name(), fy.not_prime()), ("prime", None))
+
+    def test_a_login_seen_at_prime_speed_is_never_called_standard(self):
+        self.calls(200, 900)
+        self.assertTrue(self.bars())
+        self.assertTrue(fy.had_prime())
+        self.calls(60, 1000)                                                  # another computer takes the rest
+        self.answers = [(-360, 429, "5")]
+        self.assertTrue(self.bars())
+        self.assertEqual(fy.plan_name(), "prime")
+
+    def test_refused_after_a_handful_of_calls_points_elsewhere(self):
+        self.calls(4, 30)
+        self.answers = [(-360, 429, "5")] * 3
+        with self.assertRaises(fy.FyersError) as e:
+            self.bars()
+        self.assertIn("another computer", str(e.exception))
+        self.assertIn("calls in the last minute", str(e.exception))
+        self.assertEqual(fy.plan_name(), "prime")
+
+    def test_the_standard_daily_limit_is_recognised(self):
+        self.calls(5, 5000)
+        self.answers = [(-360, 429, "5")]
+        with self.assertRaises(fy.FyersError):
+            self.bars()
+        self.assertEqual(fy.plan_name(), "standard")
+
+    def test_360_near_fifty_calls_means_fyers_does_not_see_prime(self):
+        self.calls(50, 400)
         self.answers = [(-360, 429, None)]
         with self.assertRaises(fy.FyersError) as e:
             self.bars()
         self.assertIn("Standard plan's limit", str(e.exception))
+        self.assertIn("51 calls in the last minute and 401 today", str(e.exception))
         self.assertEqual((fy.plan_name(), fy.configured_plan(), fy.scan_limit()), ("standard", "prime", 40))
         self.assertTrue(fy.not_prime())
         with open(fy.TOKEN) as fh:
@@ -304,6 +343,7 @@ class Limits(Base):
         self.assertLess(times[-1], 3)
 
     def test_the_scanner_says_what_is_wrong(self):
+        self.calls(50, 400)
         self.answers = [(-360, 429, None)]
         with self.assertRaises(fy.FyersError):
             self.bars()

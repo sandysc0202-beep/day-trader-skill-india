@@ -187,16 +187,17 @@ Set `"fyers_only": true` (or tick **FYERS only** in the dashboard's FYERS
 dialog) to turn that backup off: prices, charts, scans, the entry check, the
 Time Machine and backtests then use FYERS or stop with a clear error, never
 Yahoo's delayed prices. News headlines and results still come from Yahoo.
-**"You've reached your API request limit".** FYERS uses code -360 for an
-account it counts as Standard and -429 for a limit passed on any plan. On -429
-the app waits as long as FYERS asks, tries again and goes slower for the rest
-of the day. On -360 with `"prime"` set, FYERS is not giving this login Prime's
-limits: the app drops to Standard speed, pauses the futures panel and shows
-**NOT ON PRIME**. Check Prime in your FYERS profile, then log in again and the
-app tries Prime once more. FYERS blocks the API for the rest of the day after
-more than three minutes over the limit; nothing in the app can lift that.
-Two computers on one FYERS account share its limits but not the app's count,
-so scan on one at a time.
+**"You've reached your API request limit".** On FYERS' codes -429 and -360 the
+app waits as long as FYERS asks, tries again and goes slower for the rest of
+the day. FYERS lists -360 as the Standard plan's error, but has also sent it to
+a login running at Prime speed, so the app looks at its own count: refused near
+50 calls a minute with `"prime"` set, it drops to Standard speed, pauses the
+futures panel and shows **NOT ON PRIME** with the numbers, until you log in
+again. A login that has once run at Prime speed is never treated as Standard.
+FYERS blocks the API for the rest of the day after more than three minutes over
+the limit; nothing in the app can lift that. **Two computers on one FYERS
+account share its limits but not the app's count: open the app on one at a
+time.**
 
 If FYERS refuses Prime's bulk quote request (HTTP 403 on some accounts), the
 pack asks in normal batches of 50 instead and skips the bulk request for the

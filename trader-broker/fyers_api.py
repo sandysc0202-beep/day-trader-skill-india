@@ -281,9 +281,33 @@ def not_prime():
     if configured_plan() != "prime":
         return None
     doc = _read(PLAN_SEEN) or {}
-    if doc.get("day") == ist_now().date().isoformat() and doc.get("login") == _token_mark():
+    if doc.get("day") == ist_now().date().isoformat() and doc.get("login") == _token_mark() and not doc.get("prime"):
         return doc.get("why") or "code %d" % STANDARD_CODE
     return None
+
+
+PROOF = 130                # answered calls in one minute that no Standard login could make
+
+
+def had_prime():
+    """True once this login has been answered at a speed only Prime allows."""
+    doc = _read(PLAN_SEEN) or {}
+    return bool(doc.get("prime")) and doc.get("login") == _token_mark()
+
+
+def _prove_prime():
+    """Called after an answered data call: remember a login that ran at Prime's speed."""
+    global _proved
+    now = time.time()
+    if len(_calls) < PROOF or sum(now - 60 < t for t in _calls) < PROOF or configured_plan() != "prime":
+        return
+    mark = _token_mark()
+    if _proved != mark and os.path.isdir(os.path.dirname(PLAN_SEEN)):
+        _proved = mark
+        _write(PLAN_SEEN, {"day": ist_now().date().isoformat(), "login": mark, "prime": True})
+
+
+_proved = None
 
 
 def plan_name():
@@ -413,10 +437,13 @@ LONG_HOLD = 90             # seconds: a shorter wait is waited out, a longer one
 
 
 def _over_limit(seconds):
-    """FYERS said a data limit was passed: every tool waits this long before its next data call."""
+    """FYERS said a data limit was passed: every tool waits this long before its next data call.
+    Returns this computer's own (calls in the last minute, calls today) when FYERS refused."""
+    now = time.time()
     if not os.path.isdir(os.path.dirname(PACE_FILE)):
+        n = sum(now - 60 < t for t in _calls)
         SLEEP(min(seconds, LONG_HOLD))
-        return
+        return n, n
     with open(PACE_FILE + ".lock", "a+") as lock:
         _lock(lock)
         try:
@@ -429,7 +456,9 @@ def _over_limit(seconds):
             if until > float(doc.get("hold") or 0) + 5:         # calls sent together count once
                 doc["over"] = int(doc.get("over") or 0) + 1
                 doc["hold"] = until
+                doc["refused"] = [sum(now - 60 < t for t in doc.get("calls") or []), int(doc.get("count") or 0)]
             _write(PACE_FILE, doc)
+            return tuple(doc.get("refused") or (0, 0))
         finally:
             _unlock(lock)
 
@@ -445,20 +474,31 @@ def request(method, url, body=None, auth=None, data_call=False, timeout=20):
     most. Orders are never repeated."""
     for left in (2, 1, 0):
         try:
-            return _request(method, url, body, auth, data_call, timeout)
+            doc = _request(method, url, body, auth, data_call, timeout)
+            if data_call:
+                _prove_prime()
+            return doc
         except LimitError as e:
             if not data_call:
                 raise
-            if e.standard and configured_plan() == "prime":
-                if os.path.isdir(os.path.dirname(PLAN_SEEN)):
-                    _write(PLAN_SEEN, {"day": ist_now().date().isoformat(), "login": _token_mark(), "why": str(e)})
-                _over_limit(e.wait)
-                raise FyersError("FYERS is giving this login its Standard plan's limit (50 calls a minute), not "
-                                 "Prime's: %s The app now keeps to Standard speed until you log in to FYERS again. "
-                                 "Check that Prime is active: https://fyers.in/web/profile/prime" % e)
-            _over_limit(e.wait)
+            minute, today = _over_limit(e.wait)
+            made = "This computer had made %d calls in the last minute and %s today." % (minute, "{:,}".format(today))
+            if e.standard and configured_plan() == "prime" and not had_prime():
+                # FYERS' list says -360 is for Standard accounts, but it has also sent it to a login that
+                # had just run at Prime speed. So believe it only where the count fits Standard's limits.
+                if 45 <= minute < PROOF or (minute < PROOF and today >= 5000):
+                    why = ("FYERS stopped this login near its Standard plan's limit (50 calls a minute, 5,000 a day), "
+                           "not Prime's. %s The app now keeps to Standard speed until you log in to FYERS again. If the "
+                           "app is open on another computer, close it there first: both share one limit. Otherwise "
+                           "check https://fyers.in/web/profile/prime. FYERS said: %s" % (made, e))
+                    if os.path.isdir(os.path.dirname(PLAN_SEEN)):
+                        _write(PLAN_SEEN, {"day": ist_now().date().isoformat(), "login": _token_mark(), "why": why})
+                    raise FyersError(why)
             if not left or e.wait > LONG_HOLD:
-                raise
+                raise FyersError("FYERS keeps refusing data over its request limit. %s %s FYERS said: %s" % (made, (
+                    "That is under every limit, so another computer or program is probably using this FYERS account, "
+                    "or FYERS has blocked its data for the rest of the day." if minute < 45 else
+                    "Wait a few minutes, and close the app on any other computer: they share one limit."), e))
 
 
 def _request(method, url, body=None, auth=None, data_call=False, timeout=20):

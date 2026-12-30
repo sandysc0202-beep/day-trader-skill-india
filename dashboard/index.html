@@ -381,7 +381,7 @@ footer { position: relative; z-index: 2; text-align: center; color: var(--dim); 
 
 <div class="demobar" id="primebar" style="display:none" role="status">
   <span class="chip warn"><span class="dot"></span>NOT ON PRIME</span>
-  <span class="note" style="flex:1;min-width:220px">FYERS is giving this login its Standard plan's limit of 50 calls a minute, not Prime's 500. The app has slowed down so FYERS does not block it for the day. Check that Prime is active in <a href="https://fyers.in/web/profile/prime" target="_blank" rel="noopener">your FYERS profile</a>, then log in to FYERS here again.</span>
+  <span class="note" style="flex:1;min-width:220px"><span id="primeWhy"></span> <a href="https://fyers.in/web/profile/prime" target="_blank" rel="noopener">Your FYERS plan</a></span>
 </div>
 <div class="demobar" id="demobar" style="display:none">
   <span class="chip demo"><span class="dot" style="background:var(--violet)"></span>REPLAY</span>
@@ -718,6 +718,7 @@ function renderTop() {
   data.innerHTML = '<span class="dot"></span>' + (st.source === "fyers" ? (st.fyers_only ? "FYERS ONLY" : "FYERS LIVE") + (st.plan === "prime" ? " · PRIME" : "") : st.source === "demo" ? "REPLAY DATA" : "YAHOO · DELAYED");
   if (st.fyers_only && !st.fyers.logged_in) data.className = "chip bad";
   $("primebar").style.display = st.not_prime ? "flex" : "none";
+  $("primeWhy").textContent = st.not_prime || "";
   renderSources(st);
   const fb = $("btnFyers");
   fb.textContent = st.demo ? "FYERS · DEMO" : st.fyers.logged_in ? "FYERS ✓" : st.fyers.configured ? "FYERS LOGIN" : "CONNECT FYERS";
